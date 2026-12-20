@@ -62,6 +62,16 @@ export function PatchNotesPanel({ versionHistoryId }: PatchNotesPanelProps) {
         },
     });
 
+    // 캐릭터별 사용 무기군 (이 버전 표본이 없으면 서버가 이전 버전 구성으로 대신한다)
+    const { data: characterWeapons = {} } = useQuery<Record<string, string[]>>({
+        queryKey: ['patch-note-character-weapons', versionHistoryId],
+        queryFn: async () => {
+            const response = await api.get(`/version-histories/${versionHistoryId}/character-weapons`);
+            return response.data.data;
+        },
+        staleTime: 10 * 60 * 1000,
+    });
+
     const { data: equipment = [] } = useQuery<Equipment[]>({
         queryKey: ['equipment-options'],
         queryFn: async () => {
@@ -249,6 +259,7 @@ export function PatchNotesPanel({ versionHistoryId }: PatchNotesPanelProps) {
                 equipment={equipment}
                 traits={traits}
                 tacticalSkills={tacticalSkills}
+                characterWeapons={characterWeapons}
             />
 
             <DeleteDialog

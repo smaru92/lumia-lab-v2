@@ -84,6 +84,8 @@ Route::prefix('admin')->group(function () {
         // Patch Notes (nested under version-histories)
         Route::get('/version-histories/{versionHistory}/patch-notes', [PatchNoteController::class, 'index']);
         Route::post('/version-histories/{versionHistory}/patch-notes', [PatchNoteController::class, 'store']);
+        // 캐릭터별 사용 무기군 (패치노트 입력 시 무기 선택지)
+        Route::get('/version-histories/{versionHistory}/character-weapons', [PatchNoteController::class, 'characterWeapons']);
         Route::put('/patch-notes/{patchNote}', [PatchNoteController::class, 'update']);
         Route::delete('/patch-notes/{patchNote}', [PatchNoteController::class, 'destroy']);
 

@@ -14,6 +14,10 @@ class PatchComparisonService
 {
     use ErDevTrait;
 
+    public function __construct(private PatchNoteWeaponGroupService $weaponGroupService)
+    {
+    }
+
     /**
      * 버전별 Summary 테이블명 가져오기
      */
@@ -71,10 +75,14 @@ class PatchComparisonService
      */
     public function getPatchNotes($versionHistoryId)
     {
-        return PatchNote::where('version_history_id', $versionHistoryId)
+        $notes = PatchNote::where('version_history_id', $versionHistoryId)
             ->where('category', '캐릭터')
-            ->whereNotNull('target_id')
+            ->where(fn ($q) => $q->whereNotNull('target_id')
+                ->orWhere(fn ($g) => PatchNoteWeaponGroupService::whereWeaponGroup($g)))
             ->get();
+
+        // 무기군 패치노트(캐릭터 미지정)는 그 무기군을 쓰는 캐릭터별로 펼친다
+        return $this->weaponGroupService->expand($notes, VersionHistory::find($versionHistoryId));
     }
 
     /**
@@ -119,10 +127,14 @@ class PatchComparisonService
     {
         if (empty($characterIds)) return [];
 
+        // 무기군 패치노트도 포함한다. 버전마다 캐릭터 무기 구성을 다시 보지 않고 최신 구성으로 펼친다
         $allNotes = PatchNote::where('category', '캐릭터')
-            ->whereIn('target_id', $characterIds)
+            ->where(fn ($q) => $q->whereIn('target_id', $characterIds)
+                ->orWhere(fn ($g) => PatchNoteWeaponGroupService::whereWeaponGroup($g)))
             ->orderBy('version_history_id', 'desc')
             ->get();
+        $allNotes = $this->weaponGroupService->expand($allNotes)
+            ->filter(fn ($n) => in_array((int) $n->target_id, array_map('intval', $characterIds), true));
 
         $byCharacter = $allNotes->groupBy('target_id');
         $streaks = [];

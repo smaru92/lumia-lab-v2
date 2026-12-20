@@ -375,5 +375,13 @@
 - **반응형**: 최대 4칸 + 화살표라 모든 화면에서 한 줄. 1024px 이하 18px, 599px 이하 16px 칸.
   모바일은 탭 3개를 가로 폭에 꽉 채운다
 
+### 무기군 패치노트 (2026-11-27)
+- 패치노트 구분이 `캐릭터`인데 **캐릭터 없이 무기군만** 저장하면 그 무기군 캐릭터 전체에 적용되는 노트다 (1행으로 저장, 수정/삭제도 1건)
+- 읽는 쪽에서 캐릭터별로 펼친다: `PatchNoteWeaponGroupService::expand()`
+  - 메인 패치 비교·연속 버프/너프(`PatchComparisonService`), 관리자 전체 지표 변동(`VersionComparisonService`), 캐릭터 상세 패치 이력
+- 캐릭터별 사용 무기군은 버전별 `game_results_summary` 에 실제로 집계된 (캐릭터, 무기군) 조합이다.
+  그 버전 표본이 없으면 이전 버전을 최대 5개까지 거슬러 본다. `All`(무기 구분 없는 캐릭터)은 제외. 10분 캐시
+- 관리자 입력 화면은 캐릭터를 고르면 그 캐릭터의 무기군만 선택지로 보여준다 (`GET /api/admin/version-histories/{id}/character-weapons`)
+
 ### 알려진 이슈
 - `InfoController::getTraits()` (`/api/trait`), `getItems()` (`/api/item`)가 `getCharacters()` 복사본 상태라 `v2/data/Character`를 호출해 `characters` 테이블에 upsert한다. `traits` 테이블은 갱신되지 않음

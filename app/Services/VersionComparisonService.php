@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use App\Models\PatchNote;
 use App\Models\VersionHistory;
 use App\Traits\ErDevTrait;
 use Illuminate\Support\Facades\Cache;
@@ -331,10 +330,8 @@ class VersionComparisonService
      */
     private function buildPatchNoteMap(int $versionHistoryId): array
     {
-        $notes = PatchNote::where('version_history_id', $versionHistoryId)
-            ->where('category', '캐릭터')
-            ->whereNotNull('target_id')
-            ->get();
+        // 무기군 패치노트(캐릭터 미지정)도 메인 페이지와 같은 방식으로 캐릭터별로 펼친다
+        $notes = $this->patchComparisonService->getPatchNotes($versionHistoryId);
 
         $map = ['byCharacter' => [], 'global' => [], 'specific' => []];
 

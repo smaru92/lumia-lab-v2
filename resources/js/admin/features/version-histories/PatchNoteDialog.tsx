@@ -43,7 +43,11 @@ const patchNoteSchema = z.object({
     weapon_type: z.string().nullable(),
     skill_type: z.string().nullable(),
     content: z.string().min(1, '내용을 입력해주세요'),
-});
+}).refine(
+    // 캐릭터 없이 무기군만 고르면 그 무기군 캐릭터 전체에 적용된다. 둘 다 비우면 대상이 없다
+    (data) => data.category !== '캐릭터' || !!data.target_id || !!data.weapon_type,
+    { message: '캐릭터 또는 무기군을 선택해주세요', path: ['target_id'] }
+);
 
 type PatchNoteFormData = z.infer<typeof patchNoteSchema>;
 
@@ -55,6 +59,8 @@ const weaponTypes = [
     '권총', '돌격소총', '저격총', '카메라', 'VF의수', '아르카나',
 ];
 const skillTypes = ['Q', 'W', 'E', 'R', 'T', '기본', '패시브'];
+/** Select 는 빈 문자열 값을 쓸 수 없어서 '선택 안함'을 별도 값으로 둔다 */
+const NONE = '__none__';
 
 interface TargetComboboxProps {
     options: { value: string | number; label: string }[];
@@ -121,6 +127,8 @@ interface PatchNoteDialogProps {
     equipment: Equipment[];
     traits: SelectOption[];
     tacticalSkills: SelectOption[];
+    /** 캐릭터별 사용 무기군 (한글). 캐릭터를 고르면 이 무기군만 선택지로 보여준다 */
+    characterWeapons: Record<string, string[]>;
 }
 
 export function PatchNoteDialog({
@@ -133,12 +141,15 @@ export function PatchNoteDialog({
     equipment,
     traits,
     tacticalSkills,
+    characterWeapons,
 }: PatchNoteDialogProps) {
     const {
         control,
         handleSubmit,
         watch,
         reset,
+        setValue,
+        getValues,
         formState: { errors },
     } = useForm<PatchNoteFormData>({
         resolver: zodResolver(patchNoteSchema),
@@ -153,6 +164,31 @@ export function PatchNoteDialog({
     });
 
     const category = watch('category');
+    const targetId = watch('target_id');
+
+    // 캐릭터를 고르면 데이터가 있는 무기군만. 캐릭터가 없거나 데이터가 없는 신규 캐릭터면 전체
+    // 수정 중인 노트의 저장된 무기는 지금 데이터에 없어도 남겨둔다 (열기만 해도 값이 지워지지 않도록)
+    const characterWeaponList =
+        category === '캐릭터' && targetId ? characterWeapons[String(targetId)] ?? [] : [];
+    const savedWeapon =
+        patchNote?.target_id === targetId && patchNote?.weapon_type ? patchNote.weapon_type : null;
+    const weaponOptions = characterWeaponList.length
+        ? [
+              ...weaponTypes.filter((w) => characterWeaponList.includes(w) || w === savedWeapon),
+              // 고정 목록에 없는 무기군(신규 무기)도 빠지지 않게 뒤에 붙인다
+              ...characterWeaponList.filter((w) => !weaponTypes.includes(w)),
+          ]
+        : weaponTypes;
+    const isWeaponGroup = category === '캐릭터' && !targetId && !!watch('weapon_type');
+
+    // 캐릭터를 바꿔서 기존 무기가 선택지에 없으면 비운다
+    useEffect(() => {
+        const current = getValues('weapon_type');
+        if (current && !weaponOptions.includes(current)) {
+            setValue('weapon_type', null);
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [targetId, category, characterWeapons]);
 
     useEffect(() => {
         if (patchNote) {
@@ -283,6 +319,11 @@ export function PatchNoteDialog({
                                 );
                             }}
                         />
+                        {errors.target_id && (
+                            <p className="text-sm text-[hsl(var(--destructive))]">
+                                {errors.target_id.message}
+                            </p>
+                        )}
                     </div>
 
                     {/* 무기/스킬 행도 항상 렌더링하고 visibility만 토글 → 높이 고정 */}
@@ -298,13 +339,14 @@ export function PatchNoteDialog({
                                 render={({ field }) => (
                                     <Select
                                         value={field.value || ''}
-                                        onValueChange={(v) => field.onChange(v || null)}
+                                        onValueChange={(v) => field.onChange(v === NONE ? null : v)}
                                     >
                                         <SelectTrigger>
                                             <SelectValue placeholder="선택 안함" />
                                         </SelectTrigger>
                                         <SelectContent>
-                                            {weaponTypes.map((weapon) => (
+                                            <SelectItem value={NONE}>선택 안함</SelectItem>
+                                            {weaponOptions.map((weapon) => (
                                                 <SelectItem key={weapon} value={weapon}>
                                                     {weapon}
                                                 </SelectItem>
@@ -313,6 +355,11 @@ export function PatchNoteDialog({
                                     </Select>
                                 )}
                             />
+                            {isWeaponGroup && (
+                                <p className="text-xs text-[hsl(var(--muted-foreground))]">
+                                    캐릭터를 비우면 이 무기군 캐릭터 전체에 적용됩니다
+                                </p>
+                            )}
                         </div>
 
                         <div
@@ -326,12 +373,13 @@ export function PatchNoteDialog({
                                 render={({ field }) => (
                                     <Select
                                         value={field.value || ''}
-                                        onValueChange={(v) => field.onChange(v || null)}
+                                        onValueChange={(v) => field.onChange(v === NONE ? null : v)}
                                     >
                                         <SelectTrigger>
                                             <SelectValue placeholder="선택 안함" />
                                         </SelectTrigger>
                                         <SelectContent>
+                                            <SelectItem value={NONE}>선택 안함</SelectItem>
                                             {skillTypes.map((skill) => (
                                                 <SelectItem key={skill} value={skill}>
                                                     {skill}

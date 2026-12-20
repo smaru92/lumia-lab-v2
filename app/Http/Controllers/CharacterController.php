@@ -709,10 +709,20 @@ class CharacterController extends Controller
             return response()->json(['data' => []]);
         }
 
+        // 무기군 패치노트(캐릭터 미지정)는 이 캐릭터가 쓰는 무기군 것만 함께 보여준다
+        $weaponTypes = app(\App\Services\PatchNoteWeaponGroupService::class)->weaponTypesOf($character->id);
+
         $patchNotes = \App\Models\PatchNote::with('versionHistory')
             ->where('category', '캐릭터')
-            ->where('target_id', $character->id)
+            ->where(function ($q) use ($character, $weaponTypes) {
+                $q->where('target_id', $character->id);
+                if ($weaponTypes) {
+                    $q->orWhere(fn ($g) => \App\Services\PatchNoteWeaponGroupService::whereWeaponGroup($g)
+                        ->whereIn('weapon_type', $weaponTypes));
+                }
+            })
             ->orderBy('version_history_id', 'desc')
+            ->orderBy('id')
             ->get();
 
         if ($patchNotes->isEmpty()) {
