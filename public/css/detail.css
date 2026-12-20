@@ -1228,7 +1228,7 @@ table:has(#tactical-skill-tbody) th:nth-child(1),
 /* 지표마다 단위가 달라 한 축에 못 올리므로 작은 차트를 나란히 둔다 */
 .trend-grid {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 12px;
     margin-bottom: 10px;
 }
@@ -1290,14 +1290,17 @@ table:has(#tactical-skill-tbody) th:nth-child(1),
     color: #007bff;
 }
 
-/* 태블릿 이하에서는 한 줄에 하나씩 */
+/* 태블릿 이하에서는 한 줄에 두 개 */
 @media screen and (max-width: 1024px) {
     .trend-grid {
-        grid-template-columns: 1fr;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
 
 @media screen and (max-width: 599px) {
+    .trend-grid {
+        gap: 8px;
+    }
 
     .trend-chart {
         padding: 6px 8px 4px;

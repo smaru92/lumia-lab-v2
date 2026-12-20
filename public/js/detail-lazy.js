@@ -212,23 +212,54 @@ document.addEventListener('DOMContentLoaded', function() {
 
         let html = '<h3>지표 추이 <span style="font-size:0.8em;font-weight:normal;color:#888;">'
             + '최근 ' + points.length + '개 시점</span></h3>';
-        html += '<div class="trend-grid">';
-        charts.forEach(function (c) {
-            html += buildTrendChart(c, points);
-        });
-        html += '</div>';
+        html += '<div class="trend-grid"></div>';
 
         // 색만으로 정보를 전달하지 않도록 표 보기를 함께 제공한다
         html += '<details class="trend-table-toggle"><summary>표로 보기</summary>'
             + buildTrendTable(points) + '</details>';
 
         element.innerHTML = html;
-        attachTrendHover(element, points, charts);
+
+        const grid = element.querySelector('.trend-grid');
+        const draw = function () {
+            const size = measureTrendCell(grid);
+            grid.innerHTML = charts.map(function (c) { return buildTrendChart(c, points, size); }).join('');
+            attachTrendHover(grid, points, charts);
+            return size.W;
+        };
+        let drawnWidth = draw();
+
+        // 한 줄 칸 수(PC 4 / 태블릿·모바일 2)가 바뀌면 글자 크기가 유지되도록 다시 그린다
+        let resizeTimer = null;
+        window.addEventListener('resize', function () {
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(function () {
+                if (!grid.isConnected) return;
+                if (Math.abs(measureTrendCell(grid).W - drawnWidth) > 24) drawnWidth = draw();
+            }, 150);
+        });
     }
 
-    function buildTrendChart(config, points) {
-        const W = 640, H = 200;
-        const padL = 52, padR = 18, padT = 18, padB = 42;
+    /**
+     * 차트 한 칸의 실제 폭을 viewBox 폭으로 쓴다.
+     * viewBox 를 고정하면 칸이 좁아질수록(4열/모바일 2열) 글자가 같이 줄어 읽을 수 없다.
+     */
+    function measureTrendCell(grid) {
+        const style = getComputedStyle(grid);
+        const cols = Math.max(1, style.gridTemplateColumns.split(' ').filter(Boolean).length);
+        const gap = parseFloat(style.columnGap) || 0;
+        const cellW = (grid.clientWidth - gap * (cols - 1)) / cols;
+        // 섹션이 숨겨진 상태 등으로 폭을 못 재면 예전 크기로 그린다
+        // figure 좌우 padding + border(약 20px)를 뺀다
+        const W = cellW > 0 ? Math.max(140, Math.round(cellW - 20)) : 640;
+        const H = Math.round(Math.min(200, Math.max(140, W * 0.62)));
+        return { W: W, H: H };
+    }
+
+    function buildTrendChart(config, points, size) {
+        const W = size.W, H = size.H;
+        const narrow = W < 240;
+        const padL = narrow ? 38 : 48, padR = narrow ? 8 : 14, padT = 18, padB = 42;
         const innerW = W - padL - padR;
         const innerH = H - padT - padB;
 
@@ -281,6 +312,7 @@ document.addEventListener('DOMContentLoaded', function() {
             });
 
         let svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" class="trend-svg"'
+            + ' data-pad-left="' + padL + '" data-inner-width="' + innerW + '"'
             + ' role="img" aria-label="' + config.title + ' 추이">';
 
         // 격자/축은 뒤로 물러나게
@@ -345,7 +377,7 @@ document.addEventListener('DOMContentLoaded', function() {
             }
 
             // 라벨이 겹치면 건너뛴다
-            if (vx - lastLabelX < 56) return;
+            if (vx - lastLabelX < 48) return;
             lastLabelX = vx;
 
             const anchor = i === 0 ? 'start' : (vx > W - padR - 40 ? 'end' : 'middle');
@@ -418,8 +450,10 @@ document.addEventListener('DOMContentLoaded', function() {
                 const idx = Math.max(0, Math.min(points.length - 1, Math.round(ratio * (points.length - 1))));
                 const p = points[idx];
 
-                // viewBox 좌표로 환산 (padL 52 ~ W-padR 622)
-                const vx = 52 + (points.length === 1 ? 285 : (idx / (points.length - 1)) * 570);
+                // viewBox 좌표로 환산 (차트 폭이 칸 크기마다 달라 svg 에 기록해 둔 값을 쓴다)
+                const padL = parseFloat(svg.dataset.padLeft);
+                const innerW = parseFloat(svg.dataset.innerWidth);
+                const vx = padL + (points.length === 1 ? innerW / 2 : (idx / (points.length - 1)) * innerW);
                 crosshair.setAttribute('x1', vx);
                 crosshair.setAttribute('x2', vx);
                 crosshair.style.display = '';
