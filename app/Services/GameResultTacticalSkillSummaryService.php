@@ -84,10 +84,13 @@ class GameResultTacticalSkillSummaryService
 
         $tiers = $this->tierRange;
 
-        // TRUNCATE는 DDL이므로 트랜잭션 밖에서 실행 (암묵적 커밋 방지)
-        Log::channel('updateGameResultTacticalSkillSummary')->info('Truncating table...');
-        DB::table($tableName)->truncate();
-        Log::channel('updateGameResultTacticalSkillSummary')->info("Truncated table {$tableName}");
+        // 섀도 테이블에 채운 뒤 원자적으로 교체한다 (BaseSummaryService 와 같은 방식).
+        // 예전에는 TRUNCATE 후 바로 insert 해서 집계가 도는 동안 화면이 비었다.
+        // LIKE/RENAME 은 DDL 이므로 트랜잭션 밖에서 실행
+        $shadowTableName = $tableName . '_new';
+        DB::statement("DROP TABLE IF EXISTS `{$shadowTableName}`");
+        DB::statement("CREATE TABLE `{$shadowTableName}` LIKE `{$tableName}`");
+        Log::channel('updateGameResultTacticalSkillSummary')->info("Created shadow table: {$shadowTableName}");
 
         // 데이터 처리하면서 바로 insert
         $insertChunkSize = 500;
@@ -129,7 +132,7 @@ class GameResultTacticalSkillSummaryService
 
                     // 일정 크기마다 insert
                     if (count($batchData) >= $insertChunkSize) {
-                        DB::table($tableName)->insert($batchData);
+                        DB::table($shadowTableName)->insert($batchData);
                         $totalInserted += count($batchData);
                         $batchData = [];
 
@@ -147,13 +150,22 @@ class GameResultTacticalSkillSummaryService
 
             // 남은 데이터 insert
             if (!empty($batchData)) {
-                DB::table($tableName)->insert($batchData);
+                DB::table($shadowTableName)->insert($batchData);
                 $totalInserted += count($batchData);
             }
 
-            Log::channel('updateGameResultTacticalSkillSummary')->info("Inserted {$totalInserted} new records");
+            Log::channel('updateGameResultTacticalSkillSummary')->info("Inserted {$totalInserted} new records into shadow table");
+
+            // 원자적 테이블 교체: 사용자에게 데이터 공백 없이 교체됨
+            $oldTableName = $tableName . '_old';
+            DB::statement("DROP TABLE IF EXISTS `{$oldTableName}`");
+            DB::statement("RENAME TABLE `{$tableName}` TO `{$oldTableName}`, `{$shadowTableName}` TO `{$tableName}`");
+            DB::statement("DROP TABLE IF EXISTS `{$oldTableName}`");
+            Log::channel('updateGameResultTacticalSkillSummary')->info("Swapped shadow table to production: {$tableName}");
             Log::channel('updateGameResultTacticalSkillSummary')->info('E: game result tactical_skill summary');
         } catch (\Exception $e) {
+            // 실패 시 섀도 테이블만 정리하고 원본은 그대로 둔다
+            DB::statement("DROP TABLE IF EXISTS `{$shadowTableName}`");
             Log::channel('updateGameResultTacticalSkillSummary')->error('rank Error: ' . $e->getMessage());
             Log::channel('updateGameResultTacticalSkillSummary')->error($e->getTraceAsString());
             throw $e;
