@@ -22,13 +22,17 @@ use Illuminate\Support\LazyCollection;
 
 class GameResultService
 {
-    /** 장인 보정: 픽률이 기준보다 10배 낮을 때 평균획득에서 빼는 점수 (13.3/13.4 실측 0.6~1.4) */
-    private const META_SELECTION_BIAS_PER_DECADE = 1.0;
+    /**
+     * 장인 보정: 픽률이 기준보다 낮으면 플러스 성능을 (픽률/기준)^2 배로 줄인다
+     * 저픽률 조합은 실력자가 골라 평균획득이 부풀려진다 (같은 플레이어의 다른 캐릭터 성적으로 재면 픽률 10배당 약 2.8점).
+     * 빼는 방식(10배당 1점)으로는 자히르/피오라처럼 평균획득이 아주 높은 저픽 조합이 그대로 상위에 남았다
+     */
+    private const META_SELECTION_DAMP_POWER = 2;
     /** 판당 RP 차이 1점 = 메타점수 1.5 (티어 경계 5/3/1/-1/-3/-5 에 분포를 맞춘 배율) */
     private const META_PERFORMANCE_SCALE = 1.5;
-    /** 픽률이 기준보다 10배 높을 때 더하는 메타점수 */
-    private const META_PICK_RATE_SCALE = 4.5;
-    private const META_PICK_RATE_CAP = 3.0;
+    /** 픽률이 기준보다 10배 높을 때 더하는 메타점수 (예전 식 수준. 체감 티어리스트와 더 잘 맞았다) */
+    private const META_PICK_RATE_SCALE = 5.9;
+    private const META_PICK_RATE_CAP = 5.0;
     /** 캐릭터 간 실제 평균획득 편차 (13.3/13.4 메테오라이트+ 약 2점). 장비 점수를 이 편차 기준으로 맞춘다 */
     private const META_REFERENCE_GAIN_SPREAD = 2.0;
     /** OP/RIP 이상치 판정 울타리 (Tukey 1.5×IQR) */
@@ -1490,11 +1494,10 @@ class GameResultService
      *   - 로그 압축도 쓰지 않는다. 판당 +4 는 +2 보다 정확히 2배 잘 올라가는데, 로그를 씌우면
      *     0 근처(잡음 수준)를 키우고 상위권 차이를 눌러 OP 가 나오지 않았다
      *   - n/(n+k): 판수가 적은 조합의 운을 걸러내는 축소 추정 (getMetaScoreBaseline)
-     *   - 장인 보정: 픽률이 기준(1/조합 수)보다 낮으면 log10(기준/픽률) 점(최대 2)을 뺀다.
-     *     같은 플레이어의 다른 캐릭터 성적으로 재 보니 픽률이 10배 낮을 때 약 0.6~1.4점 부풀려져 있었다 (13.3/13.4 메테오라이트+)
+     *   - 장인 보정: 픽률이 기준(1/조합 수)보다 낮으면 플러스 성능을 (픽률/기준)^2 배로 줄인다.
+     *     같은 플레이어의 다른 캐릭터 성적으로 재 보니 픽률이 10배 낮을 때 약 2.8점 부풀려져 있었다 (13.3/13.4 메테오라이트+)
      *
-     * 픽률 = log10(픽률/기준) × 4.5, ±3 제한. 점수 분산 중 약 20~25% 를 차지하는 보조 신호
-     *   메테오라이트+ 에서 픽률과 평균획득의 상관이 거의 없어(-0.07~-0.24) 성능이 아니라 인기 신호로 본다
+     * 픽률 = log10(픽률/기준) × 5.9, ±5 제한 (예전 식과 같은 비중). 체감 티어리스트와 더 잘 맞았다
      *
      * 티어 경계(5/3/1/-1/-3/-5)는 그대로. 13.3/13.4 메테오라이트+ 기준 OP 2~6개, RIP 5~9개
      */
@@ -1506,13 +1509,15 @@ class GameResultService
         $basePick = $metaStandard['basePickRate'];
         $pickPercent = max((float) $data['gameCountPercent'], 0.01);
 
-        // 장인 보정 (비주류 선택 편향) - 기준 픽률 미만에서만, 최대 2점
-        $selectionBias = $pickPercent < $basePick
-            ? min(2.0, self::META_SELECTION_BIAS_PER_DECADE * log10($basePick / $pickPercent))
-            : 0.0;
+        // 평균 대비 판당 RP 차이 (표본 축소 후)
+        $rpDelta = ($data['avgMmrGain'] - $metaStandard['weightedAvgMmrGain']) * $shrink;
 
-        // 평균 대비 판당 RP 차이 (보정 후)
-        $rpDelta = ($data['avgMmrGain'] - $metaStandard['weightedAvgMmrGain']) * $shrink - $selectionBias;
+        // 장인 보정 (비주류 선택 편향): 기준 픽률 미만이면 플러스 성능만 줄인다. 실측한 캐릭터에만 적용한다
+        // 마이너스는 그대로 둔다 (약한 비주류가 덜 약해 보이지 않도록)
+        if (($metaStandard['applySelectionBias'] ?? true) && $pickPercent < $basePick && $rpDelta > 0) {
+            // (0.3 + 0.7×비율) 로는 고티어에 저픽 조합이 1티어의 절반 가까이 남아 제곱으로 더 줄였다
+            $rpDelta *= ($pickPercent / $basePick) ** self::META_SELECTION_DAMP_POWER;
+        }
 
         $performanceScore = $rpDelta * ($metaStandard['performanceScale'] ?? self::META_PERFORMANCE_SCALE);
         $pickRateScore = max(-self::META_PICK_RATE_CAP, min(self::META_PICK_RATE_CAP,
@@ -1543,15 +1548,28 @@ class GameResultService
      * 픽률은 기준 픽률(1/장비 수) 대비 비율로 보므로, 예전처럼 5슬롯을 /5 로 정규화할 필요가 없다.
      * 성능 점수는 판당 RP 를 그 그룹의 실제 편차로 나눠 스케일을 맞춘다 (아래 주석).
      * 부위별 전설 장비는 부위마다 기준값(getMetaScoreBaseline)을 따로 계산해서 넘긴다.
-     * 장인 보정(선택 편향)은 캐릭터에서 잰 크기를 그대로 쓴다. 장비에서는 따로 측정하지 않았다.
+     * 장인 보정(선택 편향)은 적용하지 않는다 (getSpreadScaledMetaData 주석).
      */
     private function getEquipmentMetaDataNew(array $data, array $metaStandard): array
     {
-        // 장비는 평균획득 차이가 캐릭터보다 훨씬 크다 (같은 부위 안에서 실제 편차 약 7~8점, 캐릭터는 약 2점).
+        return $this->getSpreadScaledMetaData($data, $metaStandard);
+    }
+
+    /**
+     * 그룹 편차로 성능 스케일을 맞춘 메타점수 (장비, 특성)
+     */
+    private function getSpreadScaledMetaData(array $data, array $metaStandard): array
+    {
+        // 장비/특성은 평균획득 차이가 캐릭터보다 훨씬 크다 (같은 부위 안에서 실제 편차 약 7~8점, 캐릭터는 약 2점).
         // 그 장비를 살 때까지 살아남았는지, 어떤 캐릭터가 쓰는지가 섞이기 때문이다.
         // 판당 RP 를 그대로 쓰면 티어 경계를 다 넘어가므로, 그룹의 실제 편차로 나눠 캐릭터와 같은 비율로 나뉘게 한다.
         $spread = max($metaStandard['gainSpread'] ?? self::META_REFERENCE_GAIN_SPREAD, 0.5);
         $metaStandard['performanceScale'] = self::META_PERFORMANCE_SCALE * self::META_REFERENCE_GAIN_SPREAD / $spread;
+
+        // 장인 보정은 캐릭터에서만 쟀다 (같은 플레이어의 다른 캐릭터 성적 비교).
+        // 장비/특성은 비주류가 상황용이라 덜 쓰일 뿐 실력자가 고른다는 근거가 없고, 픽률 항에서 이미 감점된다.
+        // 게다가 편차가 작은 그룹(특성)은 성능 배율이 커서 RP 단위 보정값이 부풀려진다 (후방 보급이 평균 성적인데 RIP 가 됐다)
+        $metaStandard['applySelectionBias'] = false;
 
         return $this->getMetaDataNew($data, $metaStandard);
     }
@@ -1800,6 +1818,7 @@ class GameResultService
                 DB::raw('SUM(CASE WHEN (gr.mmr_gain + gr.mmr_cost) > 0 THEN 1 ELSE 0 END) as positive_count'),
                 DB::raw('SUM(CASE WHEN (gr.mmr_gain + gr.mmr_cost) < 0 THEN 1 ELSE 0 END) as negative_count'),
                 DB::raw('AVG(gr.mmr_gain) as avg_mmr_gain'),
+                DB::raw('SUM(gr.mmr_gain * gr.mmr_gain) as sum_sq_mmr_gain'),
                 DB::raw('AVG(CASE WHEN (gr.mmr_gain + gr.mmr_cost) > 0 THEN (gr.mmr_gain + gr.mmr_cost) END) as avg_positive_mmr_gain'),
                 DB::raw('AVG(CASE WHEN (gr.mmr_gain + gr.mmr_cost) < 0 THEN (gr.mmr_gain + gr.mmr_cost) END) as avg_negative_mmr_gain'),
                 DB::raw('AVG(gr.team_kill_score) as avg_team_kill_score'),
@@ -1865,6 +1884,10 @@ class GameResultService
                 'gameCountPercent' => (1 / count($mainData)) * 100 * 1.3,
                 'dataCount' => count($mainData),
             ];
+            $mainMetaStandard = array_merge($mainMetaStandard, $this->getMetaScoreBaseline(
+                $gameResults->filter(fn ($r) => (bool) $r->is_main),
+                $mainTotalAll
+            ));
 
             foreach ($mainData as $key => $item) {
                 $gameCountPercent = $item['gameCount'] ? round(($item['gameCount'] / $mainTotalAll) * 100, 2) : 0;
@@ -1887,6 +1910,7 @@ class GameResultService
                 $mainData[$key]['metaScore'] = $metaData['metaScore'];
                 $mainData[$key]['metaTier'] = $metaData['metaTier'];
             }
+            $this->applyOutlierTiers($mainData);
         }
 
         // 서브 특성 메타스코어 계산
@@ -1897,6 +1921,10 @@ class GameResultService
                 'gameCountPercent' => (1 / count($subData)) * 100 * 1.3,
                 'dataCount' => count($subData),
             ];
+            $subMetaStandard = array_merge($subMetaStandard, $this->getMetaScoreBaseline(
+                $gameResults->filter(fn ($r) => !$r->is_main),
+                $subTotalAll
+            ));
 
             foreach ($subData as $key => $item) {
                 $gameCountPercent = $item['gameCount'] ? round(($item['gameCount'] / $subTotalAll) * 100, 2) : 0;
@@ -1919,6 +1947,7 @@ class GameResultService
                 $subData[$key]['metaScore'] = $metaData['metaScore'];
                 $subData[$key]['metaTier'] = $metaData['metaTier'];
             }
+            $this->applyOutlierTiers($subData);
         }
 
         // 메인/서브 데이터 합치기
@@ -1938,70 +1967,15 @@ class GameResultService
     }
 
     /**
-     * 특성 메타 점수 계산
-     * @param array $data
-     * @param array $metaStandard
-     * @return array
+     * 특성 메타점수 = 캐릭터/장비와 같은 식 (2026-12 개편)
+     *
+     * 메인 특성, 서브 특성을 따로 그룹으로 보고 기준값(getMetaScoreBaseline)과 OP/RIP 울타리를 그룹마다 계산한다.
+     * 특성도 장비처럼 어떤 캐릭터가 고르는지가 크게 섞여 평균획득 편차가 캐릭터보다 크므로, 장비와 같이 그룹 편차로 스케일을 맞춘다.
+     * 픽률은 기준(1/특성 수) 대비 비율이라 예전 /3(슬롯 수) 정규화는 필요 없다.
      */
     private function getTraitMetaData(array $data, array $metaStandard): array
     {
-        $rankRatio = (7 * 0.3 + 8 * 0.7) / 2;
-
-        $logDelta = function (float $percent, float $scale = 50): float {
-            $delta = $percent - $scale;
-            return $delta < 0
-                ? -log(1 + abs($delta))
-                : log(1 + $delta);
-        };
-
-        $top2Score = $logDelta(($data['top2CountPercent'] * $rankRatio / 2));
-        $top4Score = $logDelta(($data['top4CountPercent'] * $rankRatio / 4));
-
-        $clutchRate = ($data['top2CountPercent'] > 0)
-            ? ($data['top1CountPercent'] / $data['top2CountPercent']) * 100
-            : 0;
-        $endGameScore = $logDelta($clutchRate);
-
-        $mmrDelta = $data['avgMmrGain'] - $metaStandard['avgMmrGain'];
-        $mmrScore = $mmrDelta < 0
-            ? -log(1 + abs($mmrDelta))
-            : log(1 + $mmrDelta);
-
-        // 특성은 메인1+서브2 = 3슬롯이므로 /3 정규화
-        $pickRate = max($data['gameCountPercent'] / 3 / 100, 0.001);
-
-        $pickRateScore = log($pickRate / 0.01) / log(10);
-        $pickRateScore = max(-5, min(5, $pickRateScore));
-
-        $performanceScore = (
-            $endGameScore * 0.2 +
-            $top2Score * 0.2 +
-            $top4Score * 0.2 +
-            $mmrScore * 2.1
-        );
-
-        if ($pickRate < 0.01) {
-            $performanceScore *= 0.3 + 0.7 * ($pickRate / 0.01);
-        }
-
-        // 5점 만점 기준 스케일, perf:pick 비중 50:50 (균형)
-        $metaScore = $performanceScore * 0.98 + $pickRateScore * 5.90;
-
-        // 5점 = 일반 만점, 초과 시 OP / 대칭 5단계
-        $metaTier = match (true) {
-            $metaScore >= 5  => 'OP',
-            $metaScore >= 3  => '1',
-            $metaScore >= 1  => '2',
-            $metaScore >= -1 => '3',
-            $metaScore >= -3 => '4',
-            $metaScore >= -5 => '5',
-            default          => 'RIP',
-        };
-
-        return [
-            'metaTier' => $metaTier,
-            'metaScore' => $metaScore,
-        ];
+        return $this->getSpreadScaledMetaData($data, $metaStandard);
     }
 
     /**
@@ -2122,27 +2096,35 @@ class GameResultService
     }
 
     /**
-     * 시너지 점수 = 이 파트너와 같은 팀일 때 평균획득이 기준 캐릭터 자신의 평균보다 얼마나 높은지 (점)
+     * 시너지 점수 = 두 캐릭터가 같은 팀일 때 평균획득 - 두 캐릭터 각자 평균의 절반씩 (점)
      *
-     * - 기준 캐릭터의 평균은 같은 집계의 파트너 행을 게임수 가중평균해서 구한다
-     *   (한 게임에 팀원이 2명이라 모든 게임이 두 번씩 들어가므로 가중평균이 곧 그 캐릭터의 평균이다)
-     * - 파트너 자체가 강한 것도 점수에 포함된다. "누구랑 하면 좋은가"를 보여주는 점수라서다.
+     * - 현재 캐릭터 50%, 대상 캐릭터 50% 로 계산해 A 에서 본 B 와 B 에서 본 A 의 점수가 같다
+     *   - 같은 팀 평균획득: A 쪽 행(A 의 획득)과 B 쪽 행(B 의 획득)을 합쳐 평균
+     *   - 기준값: (A 의 평균 + B 의 평균) / 2. 각 캐릭터 평균은 같은 집계의 파트너 행 게임수 가중평균
+     *     (한 게임에 팀원이 2명이라 모든 게임이 두 번씩 들어가므로 가중평균이 곧 그 캐릭터의 평균이다)
+     * - 티어 필터(mmr_before)는 gr1 쪽에만 걸려 방향마다 판수가 조금 다를 수 있어서, 양쪽 판수를 합쳐 평균을 낸다
      * - 판수가 적은 조합은 운이 크게 섞이므로 n / (n + k) 만큼만 인정한다 (메타점수와 같은 축소 추정).
-     *   k = 판당 잡음 분산 / 조합 간 실제 분산. 기준 캐릭터마다 파트너가 수십 개라 전체 조합으로 한 번 계산한다.
+     *   n = 양쪽 판수 평균, k = 판당 잡음 분산 / 조합 간 실제 분산 (전체 조합으로 한 번 계산)
      *
      * @return array<int, float> $gameResults 인덱스 => 점수
      */
     private function getSynergyScores($gameResults): array
     {
         $base = [];
+        $pairs = [];
         $sumNoise = 0.0;
         $totalGames = 0;
         foreach ($gameResults as $item) {
             $key = $item->character_id . '-' . $item->weapon_type;
+            $partner = $item->synergy_character_id . '-' . $item->synergy_weapon_type;
             $n = (int) $item->game_count;
             $avg = (float) $item->avg_mmr_gain;
             $base[$key]['n'] = ($base[$key]['n'] ?? 0) + $n;
             $base[$key]['s'] = ($base[$key]['s'] ?? 0) + $avg * $n;
+            $pairKey = strcmp($key, $partner) <= 0 ? "$key|$partner" : "$partner|$key";
+            $pairs[$pairKey]['n'] = ($pairs[$pairKey]['n'] ?? 0) + $n;
+            $pairs[$pairKey]['s'] = ($pairs[$pairKey]['s'] ?? 0) + $avg * $n;
+            $pairs[$pairKey]['rows'] = ($pairs[$pairKey]['rows'] ?? 0) + 1;
             $sumNoise += max(0, (float) ($item->sum_sq_mmr_gain ?? 0) - $n * $avg * $avg);
             $totalGames += $n;
         }
@@ -2150,17 +2132,29 @@ class GameResultService
             return [];
         }
         $noiseVar = $sumNoise > 0 ? $sumNoise / $totalGames : 54.5 ** 2;
+        $baseAvg = fn (string $key): float => isset($base[$key]) && $base[$key]['n'] > 0
+            ? $base[$key]['s'] / $base[$key]['n']
+            : 0.0;
+
+        // 조합별 (양방향 합산) 향상치와 판수
+        $pairLift = [];
+        $pairGames = [];
+        foreach ($pairs as $pairKey => $pair) {
+            [$a, $b] = explode('|', $pairKey);
+            $pairLift[$pairKey] = $pair['s'] / $pair['n'] - ($baseAvg($a) + $baseAvg($b)) / 2;
+            $pairGames[$pairKey] = $pair['n'] / $pair['rows'];
+        }
 
         // 표시 대상(10판 이상)으로 조합 간 실제 분산을 추정한다
         $lifts = [];
         $noise = [];
-        foreach ($gameResults as $item) {
-            if ($item->game_count < 10) {
+        foreach ($pairLift as $pairKey => $lift) {
+            if ($pairGames[$pairKey] < 10) {
                 continue;
             }
-            $key = $item->character_id . '-' . $item->weapon_type;
-            $lifts[] = $item->avg_mmr_gain - $base[$key]['s'] / $base[$key]['n'];
-            $noise[] = $noiseVar / $item->game_count;
+            $lifts[] = $lift;
+            // 같은 게임의 두 사람 획득은 거의 같이 움직이므로 양방향 합산 판수가 아니라 한쪽 판수로 본다
+            $noise[] = $noiseVar / $pairGames[$pairKey];
         }
         $tau = count($lifts) > 1
             ? $this->varianceOf($lifts) - array_sum($noise) / count($noise)
@@ -2170,9 +2164,10 @@ class GameResultService
         $scores = [];
         foreach ($gameResults as $index => $item) {
             $key = $item->character_id . '-' . $item->weapon_type;
-            $n = (int) $item->game_count;
-            $lift = $item->avg_mmr_gain - $base[$key]['s'] / $base[$key]['n'];
-            $scores[$index] = round($lift * $n / ($n + $k), 2);
+            $partner = $item->synergy_character_id . '-' . $item->synergy_weapon_type;
+            $pairKey = strcmp($key, $partner) <= 0 ? "$key|$partner" : "$partner|$key";
+            $n = $pairGames[$pairKey];
+            $scores[$index] = round($pairLift[$pairKey] * $n / ($n + $k), 2);
         }
 
         return $scores;
