@@ -1126,7 +1126,9 @@ document.addEventListener('DOMContentLoaded', function() {
         html += `
             <thead style="position: sticky; top: 0; background: #f8f9fa; z-index: 10;">
                 <tr>
+                    <th class="synergy-rank">순위</th>
                     <th style="width: 120px; min-width: 100px;">캐릭터</th>
+                    <th>시너지<span class="info-icon" data-tooltip="이 캐릭터의 평균 획득점수보다 이 파트너와 같은 팀일 때 더 얻는 점수입니다. 게임수가 적으면 0에 가깝게 보정합니다.">ⓘ</span></th>
                     <th>게임수</th>
                     <th>평균획득점수<span class="info-icon" data-tooltip="입장료를 차감하지 않고 게임 내에서 획득한 점수를 나타냅니다.">ⓘ</span></th>
                     <th>승률</th>
@@ -1141,8 +1143,11 @@ document.addEventListener('DOMContentLoaded', function() {
             <tbody>
         `;
 
-        synergyList.forEach(item => {
+        synergyList.forEach((item, index) => {
             const charId = String(item.synergy_character_id).padStart(3, '0');
+            const score = item.synergy_score === undefined || item.synergy_score === null ? null : Number(item.synergy_score);
+            const scoreClass = score === null ? '' : (score > 0 ? 'synergy-score-positive' : (score < 0 ? 'synergy-score-negative' : ''));
+            const scoreText = score === null ? '-' : (score > 0 ? '+' : '') + score.toFixed(1);
             const iconPath = `/storage/Character/icon/${charId}.png`;
             const defaultIcon = '/storage/Character/icon/default.png';
             const weaponType = item.synergy_weapon_type || '';
@@ -1155,6 +1160,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
             html += `
                 <tr style="cursor: pointer;" onclick="window.location.href='${detailPath}'">
+                    <td class="number synergy-rank">${index + 1}</td>
                     <td>
                         <div style="display: flex; align-items: center; gap: 5px;">
                             <div class="icon-container">
@@ -1173,6 +1179,7 @@ document.addEventListener('DOMContentLoaded', function() {
                             </div>
                         </div>
                     </td>
+                    <td class="number"><span class="synergy-score ${scoreClass}">${scoreText}</span></td>
                     <td class="number">${formatNumber(item.game_count)}</td>
                     <td class="number">
                         ${formatNumber(item.avg_mmr_gain, 1)}

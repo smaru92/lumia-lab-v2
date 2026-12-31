@@ -22,6 +22,9 @@ use Illuminate\Support\LazyCollection;
 
 class GameResultService
 {
+    /** 장인 보정: 픽률이 기준보다 10배 낮을 때 평균획득에서 빼는 점수 (13.3/13.4 실측 0.6~1.4) */
+    private const META_SELECTION_BIAS_PER_DECADE = 1.0;
+
     private int $fetchGameUnitNumber;
     private int $searchGameNumber;
 
@@ -829,6 +832,7 @@ class GameResultService
                 DB::raw('SUM(CASE WHEN (gr.mmr_gain + gr.mmr_cost) > 0 THEN 1 ELSE 0 END) as positive_count'),
                 DB::raw('SUM(CASE WHEN (gr.mmr_gain + gr.mmr_cost) < 0 THEN 1 ELSE 0 END) as negative_count'),
                 DB::raw('AVG(gr.mmr_gain) as avg_mmr_gain'),
+                DB::raw('SUM(gr.mmr_gain * gr.mmr_gain) as sum_sq_mmr_gain'),
                 DB::raw('AVG(CASE WHEN (gr.mmr_gain + gr.mmr_cost) > 0 THEN (gr.mmr_gain + gr.mmr_cost) END) as avg_positive_mmr_gain'),
                 DB::raw('AVG(CASE WHEN (gr.mmr_gain + gr.mmr_cost) < 0 THEN (gr.mmr_gain + gr.mmr_cost) END) as avg_negative_mmr_gain'),
                 DB::raw('AVG(gr.team_kill_score) as avg_team_kill_score'),
@@ -906,6 +910,7 @@ class GameResultService
         $metaStandard['gameCount'] = $totalAll / count($data);
         $metaStandard['gameCountPercent'] = (1 / count($data)) * 100 * 1.3;
         $metaStandard['dataCount'] = count($data);
+        $metaStandard = array_merge($metaStandard, $this->getMetaScoreBaseline($gameResults, $totalAll));
         foreach ($data as $name => $item) {
             $gameCountPercent = $item['gameCount'] ? round(($item['gameCount'] / $totalAll) * 100, 2) : 0;
             $positiveGameCountPercent = $item['gameCount'] ? round(($item['positiveGameCount'] / $item['gameCount']) * 100, 2) : 0;
@@ -1357,53 +1362,123 @@ class GameResultService
     }
 
 
-    private function getMetaDataNew(array $data, array $metaStandard): array
+    /**
+     * 캐릭터 메타점수 기준값 (2026-12 개편)
+     *
+     * - 기준점은 상수가 아니라 그 티어의 실제 평균(게임수 가중)이다.
+     *   예전 식은 TOP2/TOP4 기준이 어긋나 평균 캐릭터도 감점을 받았고, 픽률 기준(1%)이
+     *   실제 평균 픽률(1/조합 수, 약 0.84%)보다 높아 대부분이 감점부터 받았다.
+     * - k 값: 표본이 적은 조합을 평균 쪽으로 당기는 축소 상수 (n = k 이면 차이의 절반만 인정).
+     *   판당 잡음 분산 / 조합 간 실제 분산 으로 데이터에서 계산한다.
+     *
+     * @param iterable $gameResults 캐릭터+무기 단위 집계 행 (game_count, avg_mmr_gain, sum_sq_mmr_gain, top*_count)
+     */
+    private function getMetaScoreBaseline(iterable $gameResults, int $totalAll): array
     {
-        // 7팀:8팀 = 3:7 가중 평균
-        $rankRatio = (7 * 0.3 + 8 * 0.7) / 2;
-
-        // 퍼센트(0~100)를 기준 50과 비교하여 로그 편차 계산
-        $logDelta = function (float $percent, float $scale = 50): float {
-            $delta = $percent - $scale;
-            return $delta < 0
-                ? -log(1 + abs($delta))
-                : log(1 + $delta);
-        };
-
-        $top2Score = $logDelta(($data['top2CountPercent'] * $rankRatio / 2));
-        $top4Score = $logDelta(($data['top4CountPercent'] * $rankRatio / 4));
-
-        $clutchRate = ($data['top2CountPercent'] > 0)
-            ? ($data['top1CountPercent'] / $data['top2CountPercent']) * 100
-            : 0;
-        $endGameScore = $logDelta($clutchRate);
-
-        // mmr_gain은 등수 점수 + 킬 가산점의 합이라 단일 신호로 강력
-        $mmrDelta = $data['avgMmrGain'] - $metaStandard['avgMmrGain'];
-        $mmrScore = $mmrDelta < 0
-            ? -log(1 + abs($mmrDelta))
-            : log(1 + $mmrDelta);
-
-        $pickRate = max($data['gameCountPercent'] / 100, 0.001);
-
-        // 픽률 점수: 로그 스케일 (1% 기준점)
-        $pickRateScore = log($pickRate / 0.01) / log(10);
-        $pickRateScore = max(-5, min(5, $pickRateScore));
-
-        $performanceScore = (
-            $endGameScore * 0.2 +
-            $top2Score * 0.2 +
-            $top4Score * 0.2 +
-            $mmrScore * 2.1
-        );
-
-        // 장인 보정: 픽률 1% 미만 캐릭은 성능 신호 감쇠 (self-selection bias 보정)
-        if ($pickRate < 0.01) {
-            $performanceScore *= 0.3 + 0.7 * ($pickRate / 0.01);
+        $rows = [];
+        $sumGain = $sumTop1 = $sumTop2 = $sumTop4 = $sumNoise = 0.0;
+        foreach ($gameResults as $item) {
+            $n = (int) $item->game_count;
+            if ($n <= 0) {
+                continue;
+            }
+            $avg = (float) $item->avg_mmr_gain;
+            $rows[] = ['n' => $n, 'avg' => $avg, 'top4' => $item->top4_count / $n * 100];
+            $sumGain += $avg * $n;
+            $sumTop1 += $item->top1_count;
+            $sumTop2 += $item->top2_count;
+            $sumTop4 += $item->top4_count;
+            // 조합 내부 분산 합 (판당 잡음)
+            $sumNoise += max(0, (float) ($item->sum_sq_mmr_gain ?? 0) - $n * $avg * $avg);
         }
 
-        // 5점 만점 기준 스케일, perf:pick 비중 50:50 (균형)
-        $metaScore = $performanceScore * 0.98 + $pickRateScore * 5.90;
+        $total = max($totalAll, 1);
+        $count = max(count($rows), 1);
+        $avgGain = $sumGain / $total;
+        $top4 = $sumTop4 / $total * 100;
+
+        // 판당 분산 (잡음) - 제곱합을 못 받은 경우 측정값(메테오라이트+ 13.4 기준 54.5)으로 대신한다
+        $noiseVar = $sumNoise > 0 ? $sumNoise / $total : 54.5 ** 2;
+        $top4NoiseVar = ($top4 / 100) * (1 - $top4 / 100) * 10000;
+
+        // 조합 간 실제 분산 = 관측 분산 - 평균 잡음. 너무 작으면 k 가 폭주하므로 바닥을 둔다
+        $tauGain = $this->varianceOf(array_column($rows, 'avg')) - array_sum(array_map(fn ($r) => $noiseVar / $r['n'], $rows)) / $count;
+        $tauTop4 = $this->varianceOf(array_column($rows, 'top4')) - array_sum(array_map(fn ($r) => $top4NoiseVar / $r['n'], $rows)) / $count;
+
+        return [
+            'weightedAvgMmrGain' => $avgGain,
+            'top1Percent' => $sumTop1 / $total * 100,
+            'top2Percent' => $sumTop2 / $total * 100,
+            'top4Percent' => $top4,
+            'clutchPercent' => $sumTop2 > 0 ? $sumTop1 / $sumTop2 * 100 : 50,
+            'basePickRate' => 100 / $count,
+            'kMmr' => min(5000, $noiseVar / max($tauGain, 0.5)),
+            'kRank' => min(5000, $top4NoiseVar / max($tauTop4, 0.5)),
+        ];
+    }
+
+    private function varianceOf(array $values): float
+    {
+        $n = count($values);
+        if ($n < 2) {
+            return 0.0;
+        }
+        $mean = array_sum($values) / $n;
+        return array_sum(array_map(fn ($v) => ($v - $mean) ** 2, $values)) / $n;
+    }
+
+    /**
+     * 캐릭터 메타점수 (2026-12 개편)
+     *
+     * 1. 기준점 = 그 티어의 실제 평균 (getMetaScoreBaseline)
+     * 2. 표본 축소: 관측값을 n / (n + k) 만큼만 인정해 판수가 적은 조합의 운을 걸러낸다
+     * 3. 장인 보정: 픽률이 기준(1/조합 수)보다 낮으면 log10(기준/픽률) 점을 평균획득에서 뺀다.
+     *    비주류 조합은 실력 좋은 플레이어가 고르는 경향이 있어서다.
+     *    같은 플레이어의 다른 캐릭터 성적으로 재 보니 픽률이 10배 낮을 때 약 0.6~1.4점 부풀려져 있었다 (13.3/13.4 메테오라이트+).
+     *    예전엔 성능 점수에 0.3~1배를 곱했는데, 강한 비주류는 과하게 깎고 약한 비주류는 오히려 덜 약하게 만들었다.
+     * 4. 픽률 비중 축소: 점수 분산의 약 51% → 20%. 메테오라이트+ 에서 픽률과 평균획득의 상관이 거의 없어(-0.07~-0.24)
+     *    픽률은 성능이 아니라 인기 신호로 보고 보조로만 쓴다.
+     */
+    private function getMetaDataNew(array $data, array $metaStandard): array
+    {
+        $logDelta = fn (float $delta): float => $delta < 0 ? -log(1 + abs($delta)) : log(1 + $delta);
+
+        $n = max((int) $data['gameCount'], 1);
+        $shrinkMmr = $n / ($n + $metaStandard['kMmr']);
+        $shrinkRank = $n / ($n + $metaStandard['kRank']);
+
+        $basePick = $metaStandard['basePickRate'];
+        $pickPercent = max((float) $data['gameCountPercent'], 0.01);
+
+        // 장인 보정 (비주류 선택 편향) - 기준 픽률 미만에서만, 최대 2점
+        $selectionBias = $pickPercent < $basePick
+            ? min(2.0, self::META_SELECTION_BIAS_PER_DECADE * log10($basePick / $pickPercent))
+            : 0.0;
+
+        $avgGain = $metaStandard['weightedAvgMmrGain'];
+        $mmrDelta = ($data['avgMmrGain'] - $avgGain) * $shrinkMmr - $selectionBias;
+
+        $top2Delta = ($data['top2CountPercent'] - $metaStandard['top2Percent']) * $shrinkRank;
+        $top4Delta = ($data['top4CountPercent'] - $metaStandard['top4Percent']) * $shrinkRank;
+        $clutchRate = $data['top2CountPercent'] > 0
+            ? $data['top1CountPercent'] / $data['top2CountPercent'] * 100
+            : $metaStandard['clutchPercent'];
+        $clutchDelta = ($clutchRate - $metaStandard['clutchPercent']) * $shrinkRank;
+
+        // 7팀:8팀 = 3:7 가중 평균 (예전 식과 같은 스케일을 유지하기 위한 계수)
+        $rankRatio = (7 * 0.3 + 8 * 0.7) / 2;
+
+        $performanceScore = (
+            $logDelta($clutchDelta) * 0.2 +
+            $logDelta($top2Delta * $rankRatio / 2) * 0.2 +
+            $logDelta($top4Delta * $rankRatio / 4) * 0.2 +
+            $logDelta($mmrDelta) * 2.1
+        );
+
+        // 픽률: 기준 대비 10배당 3점, ±3점 제한
+        $pickRateScore = max(-3, min(3, log10($pickPercent / $basePick) * 3));
+
+        $metaScore = $performanceScore * 0.98 + $pickRateScore;
 
         // 5점 = 일반 만점, 초과 시 OP / 대칭 5단계
         $metaTier = match (true) {
@@ -1965,6 +2040,7 @@ class GameResultService
                 DB::raw('SUM(CASE WHEN (gr1.mmr_gain + gr1.mmr_cost) > 0 THEN 1 ELSE 0 END) as positive_count'),
                 DB::raw('SUM(CASE WHEN (gr1.mmr_gain + gr1.mmr_cost) < 0 THEN 1 ELSE 0 END) as negative_count'),
                 DB::raw('AVG(gr1.mmr_gain) as avg_mmr_gain'),
+                DB::raw('SUM(gr1.mmr_gain * gr1.mmr_gain) as sum_sq_mmr_gain'),
                 DB::raw('AVG(CASE WHEN (gr1.mmr_gain + gr1.mmr_cost) > 0 THEN (gr1.mmr_gain + gr1.mmr_cost) END) as avg_positive_mmr_gain'),
                 DB::raw('AVG(CASE WHEN (gr1.mmr_gain + gr1.mmr_cost) < 0 THEN (gr1.mmr_gain + gr1.mmr_cost) END) as avg_negative_mmr_gain'),
                 DB::raw('AVG(gr1.team_kill_score) as avg_team_kill_score'),
@@ -1999,8 +2075,10 @@ class GameResultService
             $characterTotalGames[$key] += $item->game_count;
         }
 
+        $synergyScores = $this->getSynergyScores($gameResults);
+
         $data = [];
-        foreach ($gameResults as $item) {
+        foreach ($gameResults as $index => $item) {
             $key = $item->character_id . '-' . $item->weapon_type;
             $total = $characterTotalGames[$key] ?? 1;
             $gameCountPercent = round(($item->game_count / $total) * 100, 2);
@@ -2012,6 +2090,7 @@ class GameResultService
             $endgameWinPercent = $item->top2_count ? round(($item->top1_count / $item->top2_count) * 100, 2) : 0;
 
             $data[] = [
+                'synergyScore' => $synergyScores[$index] ?? 0,
                 'characterId' => $item->character_id,
                 'characterName' => $item->character_name,
                 'weaponType' => $item->weapon_type,
@@ -2042,5 +2121,62 @@ class GameResultService
         gc_collect_cycles();
 
         return $data;
+    }
+
+    /**
+     * 시너지 점수 = 이 파트너와 같은 팀일 때 평균획득이 기준 캐릭터 자신의 평균보다 얼마나 높은지 (점)
+     *
+     * - 기준 캐릭터의 평균은 같은 집계의 파트너 행을 게임수 가중평균해서 구한다
+     *   (한 게임에 팀원이 2명이라 모든 게임이 두 번씩 들어가므로 가중평균이 곧 그 캐릭터의 평균이다)
+     * - 파트너 자체가 강한 것도 점수에 포함된다. "누구랑 하면 좋은가"를 보여주는 점수라서다.
+     * - 판수가 적은 조합은 운이 크게 섞이므로 n / (n + k) 만큼만 인정한다 (메타점수와 같은 축소 추정).
+     *   k = 판당 잡음 분산 / 조합 간 실제 분산. 기준 캐릭터마다 파트너가 수십 개라 전체 조합으로 한 번 계산한다.
+     *
+     * @return array<int, float> $gameResults 인덱스 => 점수
+     */
+    private function getSynergyScores($gameResults): array
+    {
+        $base = [];
+        $sumNoise = 0.0;
+        $totalGames = 0;
+        foreach ($gameResults as $item) {
+            $key = $item->character_id . '-' . $item->weapon_type;
+            $n = (int) $item->game_count;
+            $avg = (float) $item->avg_mmr_gain;
+            $base[$key]['n'] = ($base[$key]['n'] ?? 0) + $n;
+            $base[$key]['s'] = ($base[$key]['s'] ?? 0) + $avg * $n;
+            $sumNoise += max(0, (float) ($item->sum_sq_mmr_gain ?? 0) - $n * $avg * $avg);
+            $totalGames += $n;
+        }
+        if ($totalGames === 0) {
+            return [];
+        }
+        $noiseVar = $sumNoise > 0 ? $sumNoise / $totalGames : 54.5 ** 2;
+
+        // 표시 대상(10판 이상)으로 조합 간 실제 분산을 추정한다
+        $lifts = [];
+        $noise = [];
+        foreach ($gameResults as $item) {
+            if ($item->game_count < 10) {
+                continue;
+            }
+            $key = $item->character_id . '-' . $item->weapon_type;
+            $lifts[] = $item->avg_mmr_gain - $base[$key]['s'] / $base[$key]['n'];
+            $noise[] = $noiseVar / $item->game_count;
+        }
+        $tau = count($lifts) > 1
+            ? $this->varianceOf($lifts) - array_sum($noise) / count($noise)
+            : 0.0;
+        $k = min(5000, $noiseVar / max($tau, 0.5));
+
+        $scores = [];
+        foreach ($gameResults as $index => $item) {
+            $key = $item->character_id . '-' . $item->weapon_type;
+            $n = (int) $item->game_count;
+            $lift = $item->avg_mmr_gain - $base[$key]['s'] / $base[$key]['n'];
+            $scores[$index] = round($lift * $n / ($n + $k), 2);
+        }
+
+        return $scores;
     }
 }

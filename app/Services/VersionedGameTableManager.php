@@ -458,6 +458,7 @@ class VersionedGameTableManager
                 $table->integer('synergy_character_id')->comment('파트너 캐릭터 id');
                 $table->string('synergy_character_name')->comment('파트너 캐릭터 이름');
                 $table->string('synergy_weapon_type')->comment('파트너 캐릭터 무기타입');
+                $table->decimal('synergy_score', 10, 3)->default(0)->comment('시너지 점수: 기준 캐릭터 평균 대비 추가 획득점수 (표본 수 보정)');
                 $table->string('min_tier');
                 $table->integer('min_score');
                 $table->integer('game_count');
@@ -480,6 +481,14 @@ class VersionedGameTableManager
                 $table->unique(['character_id', 'weapon_type', 'synergy_character_id', 'synergy_weapon_type', 'min_tier'], 'synergy_summary_unique');
                 $table->index(['character_id', 'weapon_type', 'min_tier'], 'synergy_char_weapon_tier_idx');
                 $table->timestamps();
+            });
+        }
+
+        // 2026-12 시너지 점수 추가. 집계는 이 테이블을 LIKE 로 복사하므로 원본에 컬럼이 있어야 한다
+        if (!Schema::hasColumn($tableName, 'synergy_score')) {
+            Schema::table($tableName, function (Blueprint $table) {
+                $table->decimal('synergy_score', 10, 3)->default(0)->after('synergy_weapon_type')
+                    ->comment('시너지 점수: 기준 캐릭터 평균 대비 추가 획득점수 (표본 수 보정)');
             });
         }
     }

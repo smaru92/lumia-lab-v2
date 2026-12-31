@@ -1416,3 +1416,33 @@ table:has(#tactical-skill-tbody) th:nth-child(1),
         font-size: 9px;
     }
 }
+
+/* ── 시너지 점수 ─────────────────────────────────────────── */
+#synergyTable .synergy-rank {
+    width: 36px;
+    min-width: 36px;
+    text-align: center;
+    color: #666;
+}
+
+.synergy-score {
+    font-weight: 700;
+}
+
+.synergy-score-positive {
+    color: #2e7d32;
+}
+
+.synergy-score-negative {
+    color: #c62828;
+}
+
+@media screen and (max-width: 599px) {
+    #synergyTable .synergy-rank {
+        width: 24px;
+        min-width: 24px;
+        padding-left: 2px;
+        padding-right: 2px;
+        font-size: 0.85em;
+    }
+}

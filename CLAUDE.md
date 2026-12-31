@@ -383,5 +383,27 @@
   그 버전 표본이 없으면 이전 버전을 최대 5개까지 거슬러 본다. `All`(무기 구분 없는 캐릭터)은 제외. 10분 캐시
 - 관리자 입력 화면은 캐릭터를 고르면 그 캐릭터의 무기군만 선택지로 보여준다 (`GET /api/admin/version-histories/{id}/character-weapons`)
 
+## 최근 변경사항 (2026-12-31)
+
+### 1. 캐릭터 메타점수 식 개편 (`GameResultService::getMetaDataNew`)
+- **기준점 = 그 티어의 실제 평균** (`getMetaScoreBaseline`, 게임수 가중). 예전엔 TOP2/TOP4 기준이 어긋나 평균 캐릭터도 감점,
+  픽률 기준 1% 가 실제 평균(1/조합 수 ≈ 0.84%)보다 높아 대부분이 감점부터 받았다
+- **표본 축소**: 관측 차이를 `n / (n + k)` 만큼만 인정. k = 판당 분산 / 조합 간 실제 분산 (메테오라이트+ 약 720판).
+  판당 분산은 쿼리의 `sum_sq_mmr_gain` 으로 계산
+- **장인 보정**: 픽률이 기준보다 낮으면 `1.0 × log10(기준/픽률)` 점(최대 2)을 평균획득에서 뺀다 (`META_SELECTION_BIAS_PER_DECADE`)
+  - 같은 플레이어의 다른 캐릭터 성적으로 재 보니 픽률 10배 낮을 때 0.6~1.4점 부풀려짐 (13.3/13.4).
+    원챔이 아니라 고MMR 플레이어가 비주류를 고르는 효과
+  - 예전 방식(성능 점수 × 0.3~1)은 약한 비주류를 오히려 덜 약하게 만들었다
+- **픽률 비중 축소**: `log10(픽률/기준) × 3`, ±3 제한. 점수 분산 중 픽률 몫 51% → 약 20%
+- 티어 경계(5/3/1/-1/-3/-5)는 그대로. 장비 메타점수(`getEquipmentMetaDataNew`)는 아직 예전 식
+- 지표 추이에 이미 쌓인 과거 시점 메타점수는 예전 식이라 개편 시점에 끊김이 있을 수 있다
+
+### 2. 시너지 점수 (`GameResultService::getSynergyScores`)
+- 시너지 점수 = 이 파트너와 같은 팀일 때 평균획득 − 기준 캐릭터 자신의 평균, 메타점수와 같은 축소 추정 적용
+  - 기준 캐릭터 평균은 같은 집계의 파트너 행 가중평균 (팀원 2명이라 게임이 두 번씩 들어가 그대로 평균이 됨)
+  - 파트너 자체의 강함도 포함한다 ("누구랑 하면 좋은가" 용도)
+- 컬럼 `game_results_synergy_summary_v*.synergy_score` (없으면 `ensureGameResultSynergySummaryTableExists` 가 추가)
+- 상세 페이지 시너지 표: 점수순 정렬 + 순위 / 시너지 열
+
 ### 알려진 이슈
 - `InfoController::getTraits()` (`/api/trait`), `getItems()` (`/api/item`)가 `getCharacters()` 복사본 상태라 `v2/data/Character`를 호출해 `characters` 테이블에 upsert한다. `traits` 테이블은 갱신되지 않음

@@ -51,6 +51,7 @@ class GameResultSynergySummaryService extends BaseSummaryService
             'synergy_character_id' => $gameResult['synergyCharacterId'],
             'synergy_character_name' => $gameResult['synergyCharacterName'],
             'synergy_weapon_type' => $gameResult['synergyWeaponType'],
+            'synergy_score' => $gameResult['synergyScore'],
             'min_tier' => $minTier,
             'min_score' => $minScore,
             'game_count' => $gameResult['gameCount'],
@@ -113,6 +114,8 @@ class GameResultSynergySummaryService extends BaseSummaryService
         return DB::table($tableName)
             ->where($filters)
             ->where('game_count', '>=', 10)
+            // 시너지 점수가 없는 예전 테이블은 게임수 순으로 보여준다
+            ->when(Schema::hasColumn($tableName, 'synergy_score'), fn ($q) => $q->orderByDesc('synergy_score'))
             ->orderBy('game_count', 'desc')
             ->get();
     }
