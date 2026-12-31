@@ -84,12 +84,15 @@ class GameResultTraitMainSummaryService
 
         $tiers = $this->tierRange;
 
-        // TRUNCATE는 DDL이므로 트랜잭션 밖에서 실행 (암묵적 커밋 방지)
-        Log::channel('updateGameResultTraitMainSummary')->info('Truncating table...');
-        DB::table($tableName)->truncate();
-        Log::channel('updateGameResultTraitMainSummary')->info("Truncated table {$tableName}");
+        // 섀도 테이블에 채운 뒤 원자적으로 교체한다 (BaseSummaryService 와 같은 방식).
+        // 예전에는 TRUNCATE 후 바로 insert 해서 집계가 도는 약 3분 동안 특성 화면이 비었다.
+        // LIKE/RENAME 은 DDL 이므로 트랜잭션 밖에서 실행
+        $shadowTableName = $tableName . '_new';
+        DB::statement("DROP TABLE IF EXISTS `{$shadowTableName}`");
+        DB::statement("CREATE TABLE `{$shadowTableName}` LIKE `{$tableName}`");
+        Log::channel('updateGameResultTraitMainSummary')->info("Created shadow table: {$shadowTableName}");
 
-        // 데이터 처리하면서 바로 insert
+        // 데이터 처리하면서 섀도 테이블에 insert (원본 테이블은 변경 없음)
         $insertChunkSize = 500;
         $totalInserted = 0;
         $batchData = [];
@@ -148,7 +151,7 @@ class GameResultTraitMainSummaryService
 
                     // 일정 크기마다 insert
                     if (count($batchData) >= $insertChunkSize) {
-                        DB::table($tableName)->insert($batchData);
+                        DB::table($shadowTableName)->insert($batchData);
                         $totalInserted += count($batchData);
                         $batchData = [];
 
@@ -166,13 +169,22 @@ class GameResultTraitMainSummaryService
 
             // 남은 데이터 insert
             if (!empty($batchData)) {
-                DB::table($tableName)->insert($batchData);
+                DB::table($shadowTableName)->insert($batchData);
                 $totalInserted += count($batchData);
             }
 
-            Log::channel('updateGameResultTraitMainSummary')->info("Inserted {$totalInserted} new records");
+            Log::channel('updateGameResultTraitMainSummary')->info("Inserted {$totalInserted} new records into shadow table");
+
+            // 원자적 테이블 교체: 사용자에게 데이터 공백 없이 교체됨
+            $oldTableName = $tableName . '_old';
+            DB::statement("DROP TABLE IF EXISTS `{$oldTableName}`");
+            DB::statement("RENAME TABLE `{$tableName}` TO `{$oldTableName}`, `{$shadowTableName}` TO `{$tableName}`");
+            DB::statement("DROP TABLE IF EXISTS `{$oldTableName}`");
+            Log::channel('updateGameResultTraitMainSummary')->info("Swapped shadow table to production: {$tableName}");
             Log::channel('updateGameResultTraitMainSummary')->info('E: game trait main result summary');
         } catch (\Exception $e) {
+            // 실패 시 섀도 테이블만 정리하고 원본은 그대로 둔다
+            DB::statement("DROP TABLE IF EXISTS `{$shadowTableName}`");
             Log::channel('updateGameResultTraitMainSummary')->error('Error: ' . $e->getMessage());
             Log::channel('updateGameResultTraitMainSummary')->error($e->getTraceAsString());
             throw $e;
