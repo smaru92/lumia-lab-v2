@@ -31,6 +31,8 @@ class GameResultService
     private const META_PICK_RATE_CAP = 3.0;
     /** 캐릭터 간 실제 평균획득 편차 (13.3/13.4 메테오라이트+ 약 2점). 장비 점수를 이 편차 기준으로 맞춘다 */
     private const META_REFERENCE_GAIN_SPREAD = 2.0;
+    /** OP/RIP 이상치 판정 울타리 (Tukey 1.5×IQR) */
+    private const META_OUTLIER_IQR = 1.5;
 
     private int $fetchGameUnitNumber;
     private int $searchGameNumber;
@@ -937,6 +939,7 @@ class GameResultService
             $data[$name]['metaScore'] = $metaData['metaScore'];
             $data[$name]['metaTier'] = $metaData['metaTier'];
         }
+        $this->applyOutlierTiers($data);
         $result = [
             'total' => $total,
             'data' => $data,
@@ -1076,6 +1079,7 @@ class GameResultService
             $data[$name]['metaScore'] = $metaData['metaScore'];
             $data[$name]['metaTier'] = $metaData['metaTier'];
         }
+        $this->applyOutlierTiers($data);
         $result = [
             'total' => $total,
             'data' => $data,
@@ -1215,6 +1219,7 @@ class GameResultService
             $data[$name]['metaScore'] = $metaData['metaScore'];
             $data[$name]['metaTier'] = $metaData['metaTier'];
         }
+        $this->applyOutlierTiers($data);
         $result = [
             'total' => $total,
             'data' => $data,
@@ -1332,6 +1337,7 @@ class GameResultService
             ));
 
             // 각 장비의 퍼센트 및 메타스코어 계산
+            $slotData = [];
             foreach ($items as $key => $item) {
                 $gameCountPercent = $item['gameCount'] ? round(($item['gameCount'] / $totalByItemType[$itemType2]) * 100, 2) : 0;
                 $positiveGameCountPercent = $item['gameCount'] ? round(($item['positiveGameCount'] / $item['gameCount']) * 100, 2) : 0;
@@ -1354,8 +1360,10 @@ class GameResultService
                 $itemData['metaScore'] = $metaData['metaScore'];
                 $itemData['metaTier'] = $metaData['metaTier'];
 
-                $data[$key] = $itemData;
+                $slotData[$key] = $itemData;
             }
+            $this->applyOutlierTiers($slotData);
+            $data += $slotData;
         }
 
         if (count($data) == 0) {
@@ -1377,6 +1385,44 @@ class GameResultService
         return $result;
     }
 
+
+    /**
+     * OP / RIP 는 나머지와 동떨어진 이상치에만 붙인다 (2026-12)
+     *
+     * 점수 경계(5 / -5)만으로 정하면 분포 끝에 있는 조합이 매 버전 몇 개씩 OP/RIP 가 된다.
+     * Tukey 울타리(Q3 + 1.5×IQR / Q1 - 1.5×IQR)까지 넘어야 OP/RIP, 못 넘으면 1티어 / 5티어로 둔다.
+     * 13.3 메테오라이트+: OP 로지 권총(다음 패치에서 하향) / RIP 샬롯 아르카나, 13.4: OP 없음 / RIP 샬롯 아르카나
+     *
+     * @param array $data 같은 그룹(티어 버킷, 장비 부위 등)의 행들. metaScore / metaTier 를 갖는다
+     */
+    private function applyOutlierTiers(array &$data): void
+    {
+        $scores = array_column($data, 'metaScore');
+        if (count($scores) < 4) {
+            return;
+        }
+        sort($scores);
+        $quantile = function (float $p) use ($scores): float {
+            $i = (count($scores) - 1) * $p;
+            $lo = (int) floor($i);
+            $hi = min($lo + 1, count($scores) - 1);
+            return $scores[$lo] + ($scores[$hi] - $scores[$lo]) * ($i - $lo);
+        };
+        $q1 = $quantile(0.25);
+        $q3 = $quantile(0.75);
+        $iqr = $q3 - $q1;
+        $upper = $q3 + self::META_OUTLIER_IQR * $iqr;
+        $lower = $q1 - self::META_OUTLIER_IQR * $iqr;
+
+        foreach ($data as &$row) {
+            if ($row['metaTier'] === 'OP' && $row['metaScore'] < $upper) {
+                $row['metaTier'] = '1';
+            } elseif ($row['metaTier'] === 'RIP' && $row['metaScore'] > $lower) {
+                $row['metaTier'] = '5';
+            }
+        }
+        unset($row);
+    }
 
     /**
      * 캐릭터 메타점수 기준값 (2026-12 개편)
@@ -1476,7 +1522,7 @@ class GameResultService
 
         // 5점 = 일반 만점, 초과 시 OP / 대칭 5단계
         $metaTier = match (true) {
-            $metaScore >= 5  => 'OP',
+            $metaScore >= 5  => 'OP',   // 이상치(Tukey 울타리)까지 넘어야 확정 - applyOutlierTiers
             $metaScore >= 3  => '1',
             $metaScore >= 1  => '2',
             $metaScore >= -1 => '3',
