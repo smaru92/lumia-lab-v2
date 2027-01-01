@@ -88,7 +88,7 @@ return new class extends Migration
     {
         $tables = array_map(
             fn ($row) => array_values((array) $row)[0],
-            DB::select('SHOW TABLES LIKE ?', [$pattern])
+            DB::select('SHOW TABLES LIKE ' . DB::getPdo()->quote($pattern)) // SHOW 문은 바인딩을 못 받는다
         );
 
         // 섀도 교체 중인 임시 테이블(_new / _old)은 건너뛴다. 교체가 끝나면 원본에서 LIKE 로 다시 만든다
