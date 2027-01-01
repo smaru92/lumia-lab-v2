@@ -53,6 +53,8 @@ class SummaryTrendService
                 'top4_rate' => $this->num($row->top4_count_percent, 2),
                 'avg_mmr_gain' => $this->num($row->avg_mmr_gain),
                 'avg_team_kill' => $this->num($row->avg_team_kill_score, 2),
+                'avg_damage' => $this->num($row->avg_damage ?? null),
+                'avg_damage_per_min' => $this->num($row->avg_damage_per_min ?? null),
                 // 일일 - 그날 게임만. 변화에 민감하지만 표본이 작다.
                 'daily_meta_tier' => $row->daily_meta_tier ?? null,
                 'daily_meta_score' => $this->num($row->daily_meta_score ?? null),
@@ -62,6 +64,8 @@ class SummaryTrendService
                 'daily_top4_rate' => $this->num($row->daily_top4_count_percent ?? null, 2),
                 'daily_avg_mmr_gain' => $this->num($row->daily_avg_mmr_gain ?? null),
                 'daily_avg_team_kill' => $this->num($row->daily_avg_team_kill_score ?? null, 2),
+                'daily_avg_damage' => $this->num($row->daily_avg_damage ?? null),
+                'daily_avg_damage_per_min' => $this->num($row->daily_avg_damage_per_min ?? null),
             ])->all(),
             'weapon_type_ko' => $this->replaceWeaponType($weaponType, 'ko'),
         ];

@@ -138,6 +138,8 @@ class GameResultTraitCombinationSummaryService
                         'positive_avg_mmr_gain' => $item['positiveAvgMmrGain'],
                         'negative_avg_mmr_gain' => $item['negativeAvgMmrGain'],
                         'avg_team_kill_score' => $item['avgTeamKillScore'],
+                        'avg_damage' => $item['avgDamage'] ?? null,
+                        'avg_damage_per_min' => $item['avgDamagePerMin'] ?? null,
                         'updated_at' => now(),
                         'created_at' => now(),
                     ];

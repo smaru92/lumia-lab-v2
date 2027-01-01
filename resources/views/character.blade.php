@@ -45,8 +45,9 @@
     </div>
 </div>
 
+    @include('partials.metric-view-bar')
     <div class="table-wrapper">
-    <table id="gameTable">
+    <table id="gameTable" class="metric-table">
         <thead>
         <tr>
             <th>랭크</th> {{-- 정렬 기능 없음 --}}
@@ -54,13 +55,14 @@
             <th class="sortable">티어</th>
             <th class="sortable">픽률</th>
             <th class="sortable">평균획득점수<span class="info-icon" data-tooltip="입장료를 차감하지 않고 게임 내에서 획득한 점수를 나타냅니다.">ⓘ</span></th>
-            <th class="sortable">승률</th>
-            <th class="sortable hide-on-mobile">TOP2</th>
-            <th class="sortable hide-on-mobile">TOP4</th>
-            <th class="sortable hide-on-mobile hide-on-tablet">막금구승률</th>
-            <th class="sortable hide-on-mobile">평균TK</th>
-            <th class="sortable">이득확률</th>
-            <th class="sortable hide-on-mobile">손실확률</th>
+            <th class="sortable" data-metric="rank">승률</th>
+            <th class="sortable" data-metric="rank">TOP2</th>
+            <th class="sortable" data-metric="rank">TOP4</th>
+            <th class="sortable" data-metric="rank">막금구승률</th>
+            <th class="sortable" data-metric="combat">평균TK</th>
+            <th class="sortable" data-metric="combat">피해량<span class="info-icon" data-tooltip="다른 플레이어에게 준 평균 피해량입니다. 아래는 분당 피해량이며, 피해량을 수집하기 시작한 뒤의 게임만 집계됩니다.">ⓘ</span></th>
+            <th class="sortable" data-metric="gain">이득확률</th>
+            <th class="sortable" data-metric="gain">손실확률</th>
         </tr>
         </thead>
         <tbody>
@@ -121,27 +123,35 @@
                         <div class="sub-stat">{{ $item->game_count }}</div>
                     </td>
                     <td class="number">{{ number_format($item->avg_mmr_gain, 1) }}</td>
-                    <td class="number">
+                    <td class="number" data-metric="rank">
                         <div>{{ number_format($item->top1_count_percent , 2) }}%</div>
                         <div  class="sub-stat">{{ $item->top1_count }}</div>
                     </td>
-                    <td class="hide-on-mobile number">
+                    <td class="number" data-metric="rank">
                         <div>{{ number_format($item->top2_count_percent , 2) }}%</div>
                         <div class="sub-stat">{{ $item->top2_count }}</div>
                     </td>
-                    <td class="hide-on-mobile number">
+                    <td class="number" data-metric="rank">
                         <div>{{ number_format($item->top4_count_percent , 2) }}%</div>
                         <div class="sub-stat">{{ $item->top4_count }}</div>
                     </td>
-                    <td class="hide-on-mobile hide-on-tablet number">
+                    <td class="number" data-metric="rank">
                         <div>{{ number_format($item->endgame_win_percent , 2) }}%</div>
                     </td>
-                    <td class="hide-on-mobile number">{{ number_format($item->avg_team_kill_score, 2) }}</td>
-                    <td class="number">
+                    <td class="number" data-metric="combat">{{ number_format($item->avg_team_kill_score, 2) }}</td>
+                    <td class="number" data-metric="combat">
+                        @if(isset($item->avg_damage))
+                            <div>{{ number_format($item->avg_damage) }}</div>
+                            <div class="sub-stat">분당 {{ number_format($item->avg_damage_per_min ?? 0) }}</div>
+                        @else
+                            <div>-</div>
+                        @endif
+                    </td>
+                    <td class="number" data-metric="gain">
                         <div>{{ number_format($item->positive_game_count_percent , 2) }}%</div>
                         <div class="sub-stat">평균 +{{ number_format($item->positive_avg_mmr_gain, 1) }}점</div>
                     </td>
-                    <td class="hide-on-mobile number">
+                    <td class="number" data-metric="gain">
                         <div>{{ number_format($item->negative_game_count_percent , 2) }}%</div>
                         <div class="sub-stat">평균 {{ number_format($item->negative_avg_mmr_gain, 1) }}점</div>
                     </td>

@@ -208,6 +208,10 @@ document.addEventListener('DOMContentLoaded', function() {
             { key: 'pick_rate', title: '픽률', unit: '%', digits: 2 },
             { key: 'avg_mmr_gain', title: '평균획득점수', unit: '', digits: 1 },
             { key: 'win_rate', title: '승률', unit: '%', digits: 2 },
+            { key: 'top4_rate', title: 'TOP4', unit: '%', digits: 2 },
+            { key: 'avg_team_kill', title: '평균TK', unit: '', digits: 2 },
+            { key: 'avg_damage', title: '평균 피해량', unit: '', digits: 0 },
+            { key: 'avg_damage_per_min', title: '분당 피해량', unit: '', digits: 0 },
         ];
 
         let html = '<h3>지표 추이 <span style="font-size:0.8em;font-weight:normal;color:#888;">'
@@ -416,13 +420,23 @@ document.addEventListener('DOMContentLoaded', function() {
     function buildTrendTable(points) {
         let html = '<div class="table-wrapper" style="margin:8px 0 0;"><table class="sortable-table">'
             + '<thead><tr><th>일자</th><th>버전</th><th>티어</th><th>픽률</th>'
-            + '<th>평균획득점수</th><th>승률</th><th>게임수</th></tr></thead><tbody>';
+            + '<th>평균획득점수</th><th>승률</th><th>TOP4</th><th>평균TK</th><th>평균 피해량</th><th>분당 피해량</th>'
+            + '<th>게임수</th></tr></thead><tbody>';
+        const cell = function (v, digits, unit) {
+            return '<td class="number">' + (v === null || v === undefined ? '-' : Number(v).toLocaleString('en-US', {
+                minimumFractionDigits: digits, maximumFractionDigits: digits,
+            }) + (unit || '')) + '</td>';
+        };
         points.slice().reverse().forEach(function (p) {
             html += '<tr><td>' + p.date + '</td><td>' + p.version + '</td>'
                 + '<td>' + (p.meta_tier || '-') + '</td>'
-                + '<td class="number">' + (p.pick_rate === null ? '-' : p.pick_rate.toFixed(2) + '%') + '</td>'
-                + '<td class="number">' + (p.avg_mmr_gain === null ? '-' : p.avg_mmr_gain.toFixed(1)) + '</td>'
-                + '<td class="number">' + (p.win_rate === null ? '-' : p.win_rate.toFixed(2) + '%') + '</td>'
+                + cell(p.pick_rate, 2, '%')
+                + cell(p.avg_mmr_gain, 1)
+                + cell(p.win_rate, 2, '%')
+                + cell(p.top4_rate, 2, '%')
+                + cell(p.avg_team_kill, 2)
+                + cell(p.avg_damage, 0)
+                + cell(p.avg_damage_per_min, 0)
                 + '<td class="number">' + Number(p.game_count).toLocaleString() + '</td></tr>';
         });
         return html + '</tbody></table></div>';
@@ -526,7 +540,7 @@ document.addEventListener('DOMContentLoaded', function() {
     function renderTiersSection(data, element) {
         const byAll = data.byAll || {};
 
-        let html = '<div class="table-wrapper"><table id="tierInfoTable">';
+        let html = '<div class="table-wrapper"><table id="tierInfoTable" class="metric-table">';
         html += `
             <thead>
                 <tr>
@@ -534,15 +548,17 @@ document.addEventListener('DOMContentLoaded', function() {
                     <th>티어</th>
                     <th>픽률</th>
                     <th>평균획득점수<span class="info-icon" data-tooltip="입장료를 차감하지 않고 게임 내에서 획득한 점수를 나타냅니다.">ⓘ</span></th>
-                    <th>승률</th>
-                    <th>TOP2</th>
-                    <th>TOP4</th>
-                    <th>막금구승률</th>
-                    <th>평균TK</th>
-                    <th>이득확률</th>
-                    <th>이득평균점수</th>
-                    <th>손실확률</th>
-                    <th>손실평균점수</th>
+                    <th data-metric="rank">승률</th>
+                    <th data-metric="rank">TOP2</th>
+                    <th data-metric="rank">TOP4</th>
+                    <th data-metric="rank">막금구승률</th>
+                    <th data-metric="combat">평균TK</th>
+                    <th data-metric="combat">평균 피해량<span class="info-icon" data-tooltip="다른 플레이어에게 준 평균 피해량입니다. 피해량을 수집하기 시작한 뒤의 게임만 집계됩니다.">ⓘ</span></th>
+                    <th data-metric="combat">분당 피해량</th>
+                    <th data-metric="gain">이득확률</th>
+                    <th data-metric="gain">이득평균점수</th>
+                    <th data-metric="gain">손실확률</th>
+                    <th data-metric="gain">손실평균점수</th>
                 </tr>
             </thead>
             <tbody>
@@ -573,39 +589,44 @@ document.addEventListener('DOMContentLoaded', function() {
                         ${formatNumber(item.avg_mmr_gain || 0, 1)}
                         <div class="sub-stat">${formatNumber(item.avg_mmr_gain_rank || 0)} / ${formatNumber(item.rank_count || 0)}</div>
                     </td>
-                    <td class="number">
+                    <td class="number" data-metric="rank">
                         <div>${formatPercent(item.top1_count_percent || 0)}%</div>
                         <div class="sub-stat">${formatNumber(item.top1_count_percent_rank || 0)} / ${formatNumber(item.rank_count || 0)}</div>
                     </td>
-                    <td class="number">
+                    <td class="number" data-metric="rank">
                         <div>${formatPercent(item.top2_count_percent || 0)}%</div>
                         <div class="sub-stat">${formatNumber(item.top2_count_percent_rank || 0)} / ${formatNumber(item.rank_count || 0)}</div>
                     </td>
-                    <td class="number">
+                    <td class="number" data-metric="rank">
                         <div>${formatPercent(item.top4_count_percent || 0)}%</div>
                         <div class="sub-stat">${formatNumber(item.top4_count_percent_rank || 0)} / ${formatNumber(item.rank_count || 0)}</div>
                     </td>
-                    <td class="number">
+                    <td class="number" data-metric="rank">
                         <div>${formatPercent(item.endgame_win_percent || 0)}%</div>
                         <div class="sub-stat">${formatNumber(item.endgame_win_percent_rank || 0)} / ${formatNumber(item.rank_count || 0)}</div>
                     </td>
-                    <td class="number">
+                    <td class="number" data-metric="combat">
                         ${formatNumber(item.avg_team_kill_score || 0, 2)}
                         <div class="sub-stat">${formatNumber(item.avg_team_kill_score_rank || 0)} / ${formatNumber(item.rank_count || 0)}</div>
                     </td>
-                    <td class="number">
+                    ${['avg_damage', 'avg_damage_per_min'].map(key => `
+                    <td class="number" data-metric="combat">
+                        ${item[key] === null || item[key] === undefined ? '-' : `${formatNumber(item[key])}
+                        <div class="sub-stat">${formatNumber(item[key + '_rank'] || 0)} / ${formatNumber(item.rank_count || 0)}</div>`}
+                    </td>`).join('')}
+                    <td class="number" data-metric="gain">
                         <div>${formatPercent(item.positive_game_count_percent || 0)}%</div>
                         <div class="sub-stat">${formatNumber(item.positive_game_count_percent_rank || 0)} / ${formatNumber(item.rank_count || 0)}</div>
                     </td>
-                    <td class="number">
+                    <td class="number" data-metric="gain">
                         ${formatNumber(item.positive_avg_mmr_gain || 0, 1)}
                         <div class="sub-stat">${formatNumber(item.positive_avg_mmr_gain_rank || 0)} / ${formatNumber(item.rank_count || 0)}</div>
                     </td>
-                    <td class="number">
+                    <td class="number" data-metric="gain">
                         <div>${formatPercent(item.negative_game_count_percent || 0)}%</div>
                         <div class="sub-stat">${formatNumber(item.negative_game_count_percent_rank || 0)} / ${formatNumber(item.rank_count || 0)}</div>
                     </td>
-                    <td class="number">
+                    <td class="number" data-metric="gain">
                         ${formatNumber(item.negative_avg_mmr_gain || 0, 1)}
                         <div class="sub-stat">${formatNumber(item.negative_avg_mmr_gain_rank || 0)} / ${formatNumber(item.rank_count || 0)}</div>
                     </td>
@@ -614,7 +635,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         html += '</tbody></table></div>';
-        element.innerHTML = html;
+        element.innerHTML = metricViewBarHtml() + html;
     }
 
     /**
@@ -623,18 +644,19 @@ document.addEventListener('DOMContentLoaded', function() {
     function renderRanksSection(data, element) {
         const byRank = data.byRank || [];
 
-        let html = '<div class="table-wrapper"><table id="rankStatsTable">';
+        let html = '<div class="table-wrapper"><table id="rankStatsTable" class="metric-table">';
         html += `
             <thead>
                 <tr>
                     <th>순위</th>
                     <th>비율</th>
                     <th>평균획득점수<span class="info-icon" data-tooltip="입장료를 차감하지 않고 게임 내에서 획득한 점수를 나타냅니다.">ⓘ</span></th>
-                    <th>평균TK</th>
-                    <th>이득확률</th>
-                    <th>이득평균점수</th>
-                    <th>손실확률</th>
-                    <th>손실평균점수</th>
+                    <th data-metric="combat">평균TK</th>
+                    <th data-metric="combat">피해량<span class="info-icon" data-tooltip="다른 플레이어에게 준 평균 피해량입니다. 아래는 분당 피해량이며, 피해량을 수집하기 시작한 뒤의 게임만 집계됩니다.">ⓘ</span></th>
+                    <th data-metric="gain">이득확률</th>
+                    <th data-metric="gain">이득평균점수</th>
+                    <th data-metric="gain">손실확률</th>
+                    <th data-metric="gain">손실평균점수</th>
                 </tr>
             </thead>
             <tbody>
@@ -649,17 +671,18 @@ document.addEventListener('DOMContentLoaded', function() {
                         <div class="sub-stat">${formatNumber(item.game_rank_count)}</div>
                     </td>
                     <td class="number">${formatNumber(item.avg_mmr_gain, 2)}</td>
-                    <td class="number">${formatNumber(item.avg_team_kill_score, 2)}</td>
-                    <td class="number">
+                    <td class="number" data-metric="combat">${formatNumber(item.avg_team_kill_score, 2)}</td>
+                    <td class="number" data-metric="combat">${damageCell(item)}</td>
+                    <td class="number" data-metric="gain">
                         <div>${formatPercent(item.positive_count_percent)}%</div>
                         <div class="sub-stat">${formatNumber(item.positive_count)}</div>
                     </td>
-                    <td class="number">${formatNumber(item.positive_avg_mmr_gain, 1)}</td>
-                    <td class="number">
+                    <td class="number" data-metric="gain">${formatNumber(item.positive_avg_mmr_gain, 1)}</td>
+                    <td class="number" data-metric="gain">
                         <div>${formatPercent(item.negative_count_percent)}%</div>
                         <div class="sub-stat">${formatNumber(item.negative_count)}</div>
                     </td>
-                    <td class="number">${formatNumber(item.negative_avg_mmr_gain, 1)}</td>
+                    <td class="number" data-metric="gain">${formatNumber(item.negative_avg_mmr_gain, 1)}</td>
                 </tr>
             `;
         });
@@ -698,7 +721,7 @@ document.addEventListener('DOMContentLoaded', function() {
         html += renderTacticalSkillByLevelContent(aggregatedData);
         html += '</div>';
 
-        element.innerHTML = html;
+        element.innerHTML = metricViewBarHtml() + html;
 
         // 탭 전환 함수 등록
         window.openTacticalSkillTab = function(evt, tabName) {
@@ -734,20 +757,21 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         let html = '<div class="tactical-skill-scroll-container" style="max-height: 500px; overflow-y: auto; border: 1px solid #333;">';
-        html += '<div class="table-wrapper" style="margin: 0;"><table class="sortable-table">';
+        html += '<div class="table-wrapper" style="margin: 0;"><table class="sortable-table metric-table">';
         html += `
             <thead style="position: sticky; top: 0; background: #f8f9fa; z-index: 10;">
                 <tr>
                     <th>이름</th>
                     <th>사용수</th>
                     <th>평균획득점수<span class="info-icon" data-tooltip="입장료를 차감하지 않고 게임 내에서 획득한 점수를 나타냅니다.">ⓘ</span></th>
-                    <th>승률</th>
-                    <th class="hide-on-mobile">TOP2</th>
-                    <th class="hide-on-mobile">TOP4</th>
-                    <th class="hide-on-mobile hide-on-tablet">막금구승률</th>
-                    <th class="hide-on-mobile hide-on-tablet">평균TK</th>
-                    <th class="hide-on-mobile">이득확률</th>
-                    <th class="hide-on-mobile">손실확률</th>
+                    <th data-metric="rank">승률</th>
+                    <th data-metric="rank">TOP2</th>
+                    <th data-metric="rank">TOP4</th>
+                    <th data-metric="rank">막금구승률</th>
+                    <th data-metric="combat">평균TK</th>
+                    <th data-metric="combat">피해량<span class="info-icon" data-tooltip="다른 플레이어에게 준 평균 피해량입니다. 아래는 분당 피해량이며, 피해량을 수집하기 시작한 뒤의 게임만 집계됩니다.">ⓘ</span></th>
+                    <th data-metric="gain">이득확률</th>
+                    <th data-metric="gain">손실확률</th>
                 </tr>
             </thead>
             <tbody>
@@ -775,25 +799,26 @@ document.addEventListener('DOMContentLoaded', function() {
                     </td>
                     <td class="number">${formatNumber(item.game_count)}</td>
                     <td class="number">${formatNumber(item.avg_mmr_gain, 1)}</td>
-                    <td class="number">
+                    <td class="number" data-metric="rank">
                         <div>${formatPercent(item.top1_count_percent)}%</div>
                         <div class="sub-stat">${formatNumber(item.top1_count)}</div>
                     </td>
-                    <td class="hide-on-mobile number">
+                    <td class="number" data-metric="rank">
                         <div>${formatPercent(item.top2_count_percent)}%</div>
                         <div class="sub-stat">${formatNumber(item.top2_count)}</div>
                     </td>
-                    <td class="hide-on-mobile number">
+                    <td class="number" data-metric="rank">
                         <div>${formatPercent(item.top4_count_percent)}%</div>
                         <div class="sub-stat">${formatNumber(item.top4_count)}</div>
                     </td>
-                    <td class="hide-on-mobile hide-on-tablet number">${formatPercent(item.endgame_win_percent)}%</td>
-                    <td class="hide-on-mobile hide-on-tablet number">${formatNumber(item.avg_team_kill_score, 2)}</td>
-                    <td class="hide-on-mobile number">
+                    <td class="number" data-metric="rank">${formatPercent(item.endgame_win_percent)}%</td>
+                    <td class="number" data-metric="combat">${formatNumber(item.avg_team_kill_score, 2)}</td>
+                    <td class="number" data-metric="combat">${damageCell(item)}</td>
+                    <td class="number" data-metric="gain">
                         <div>${formatPercent(item.positive_game_count_percent)}%</div>
                         <div class="sub-stat">+${formatNumber(item.positive_avg_mmr_gain, 1)}</div>
                     </td>
-                    <td class="hide-on-mobile number">
+                    <td class="number" data-metric="gain">
                         <div>${formatPercent(item.negative_game_count_percent)}%</div>
                         <div class="sub-stat">${formatNumber(item.negative_avg_mmr_gain, 1)}</div>
                     </td>
@@ -814,20 +839,21 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         let html = '<div class="tactical-skill-scroll-container" style="max-height: 500px; overflow-y: auto; border: 1px solid #333;">';
-        html += '<div class="table-wrapper" style="margin: 0;"><table class="sortable-table">';
+        html += '<div class="table-wrapper" style="margin: 0;"><table class="sortable-table metric-table">';
         html += `
             <thead style="position: sticky; top: 0; background: #f8f9fa; z-index: 10;">
                 <tr>
                     <th>이름</th>
                     <th>사용수</th>
                     <th>평균획득점수<span class="info-icon" data-tooltip="입장료를 차감하지 않고 게임 내에서 획득한 점수를 나타냅니다.">ⓘ</span></th>
-                    <th>승률</th>
-                    <th class="hide-on-mobile">TOP2</th>
-                    <th class="hide-on-mobile">TOP4</th>
-                    <th class="hide-on-mobile hide-on-tablet">막금구승률</th>
-                    <th class="hide-on-mobile hide-on-tablet">평균TK</th>
-                    <th class="hide-on-mobile">이득확률</th>
-                    <th class="hide-on-mobile">손실확률</th>
+                    <th data-metric="rank">승률</th>
+                    <th data-metric="rank">TOP2</th>
+                    <th data-metric="rank">TOP4</th>
+                    <th data-metric="rank">막금구승률</th>
+                    <th data-metric="combat">평균TK</th>
+                    <th data-metric="combat">피해량<span class="info-icon" data-tooltip="다른 플레이어에게 준 평균 피해량입니다. 아래는 분당 피해량이며, 피해량을 수집하기 시작한 뒤의 게임만 집계됩니다.">ⓘ</span></th>
+                    <th data-metric="gain">이득확률</th>
+                    <th data-metric="gain">손실확률</th>
                 </tr>
             </thead>
             <tbody>
@@ -855,25 +881,26 @@ document.addEventListener('DOMContentLoaded', function() {
                     </td>
                     <td class="number">${formatNumber(item.game_count)}</td>
                     <td class="number">${formatNumber(item.avg_mmr_gain, 1)}</td>
-                    <td class="number">
+                    <td class="number" data-metric="rank">
                         <div>${formatPercent(item.top1_count_percent)}%</div>
                         <div class="sub-stat">${formatNumber(item.top1_count)}</div>
                     </td>
-                    <td class="hide-on-mobile number">
+                    <td class="number" data-metric="rank">
                         <div>${formatPercent(item.top2_count_percent)}%</div>
                         <div class="sub-stat">${formatNumber(item.top2_count)}</div>
                     </td>
-                    <td class="hide-on-mobile number">
+                    <td class="number" data-metric="rank">
                         <div>${formatPercent(item.top4_count_percent)}%</div>
                         <div class="sub-stat">${formatNumber(item.top4_count)}</div>
                     </td>
-                    <td class="hide-on-mobile hide-on-tablet number">${formatPercent(item.endgame_win_percent)}%</td>
-                    <td class="hide-on-mobile hide-on-tablet number">${formatNumber(item.avg_team_kill_score, 2)}</td>
-                    <td class="hide-on-mobile number">
+                    <td class="number" data-metric="rank">${formatPercent(item.endgame_win_percent)}%</td>
+                    <td class="number" data-metric="combat">${formatNumber(item.avg_team_kill_score, 2)}</td>
+                    <td class="number" data-metric="combat">${damageCell(item)}</td>
+                    <td class="number" data-metric="gain">
                         <div>${formatPercent(item.positive_game_count_percent)}%</div>
                         <div class="sub-stat">+${formatNumber(item.positive_avg_mmr_gain, 1)}</div>
                     </td>
-                    <td class="hide-on-mobile number">
+                    <td class="number" data-metric="gain">
                         <div>${formatPercent(item.negative_game_count_percent)}%</div>
                         <div class="sub-stat">${formatNumber(item.negative_avg_mmr_gain, 1)}</div>
                     </td>
@@ -972,7 +999,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
             // 스크롤 가능한 영역으로 감싸기
             html += '<div class="equipment-scroll-container" style="max-height: 500px; overflow-y: auto; border: 1px solid #333;">';
-            html += '<div class="table-wrapper" style="margin: 0;"><table class="sortable-table">';
+            html += '<div class="table-wrapper" style="margin: 0;"><table class="sortable-table metric-table">';
             html += `
                 <thead style="position: sticky; top: 0; background: #f8f9fa; z-index: 10;">
                     <tr>
@@ -980,13 +1007,14 @@ document.addEventListener('DOMContentLoaded', function() {
                         <th>이름</th>
                         <th>사용수</th>
                         <th>평균획득점수<span class="info-icon" data-tooltip="입장료를 차감하지 않고 게임 내에서 획득한 점수를 나타냅니다.">ⓘ</span></th>
-                        <th>승률</th>
-                        <th class="hide-on-mobile">TOP2</th>
-                        <th class="hide-on-mobile">TOP4</th>
-                        <th class="hide-on-mobile hide-on-tablet">막금구승률</th>
-                        <th class="hide-on-mobile hide-on-tablet">평균TK</th>
-                        <th class="hide-on-mobile">이득확률</th>
-                        <th class="hide-on-mobile">손실확률</th>
+                        <th data-metric="rank">승률</th>
+                        <th data-metric="rank">TOP2</th>
+                        <th data-metric="rank">TOP4</th>
+                        <th data-metric="rank">막금구승률</th>
+                        <th data-metric="combat">평균TK</th>
+                        <th data-metric="combat">피해량<span class="info-icon" data-tooltip="다른 플레이어에게 준 평균 피해량입니다. 아래는 분당 피해량이며, 피해량을 수집하기 시작한 뒤의 게임만 집계됩니다.">ⓘ</span></th>
+                        <th data-metric="gain">이득확률</th>
+                        <th data-metric="gain">손실확률</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -1034,25 +1062,26 @@ document.addEventListener('DOMContentLoaded', function() {
                         </td>
                         <td class="number">${formatNumber(item.game_count)}</td>
                         <td class="number">${formatNumber(item.avg_mmr_gain, 1)}</td>
-                        <td class="number">
+                        <td class="number" data-metric="rank">
                             <div>${formatPercent(item.top1_count_percent)}%</div>
                             <div class="sub-stat">${formatNumber(item.top1_count)}</div>
                         </td>
-                        <td class="hide-on-mobile number">
+                        <td class="number" data-metric="rank">
                             <div>${formatPercent(item.top2_count_percent)}%</div>
                             <div class="sub-stat">${formatNumber(item.top2_count)}</div>
                         </td>
-                        <td class="hide-on-mobile number">
+                        <td class="number" data-metric="rank">
                             <div>${formatPercent(item.top4_count_percent)}%</div>
                             <div class="sub-stat">${formatNumber(item.top4_count)}</div>
                         </td>
-                        <td class="hide-on-mobile hide-on-tablet number">${formatPercent(item.endgame_win_percent)}%</td>
-                        <td class="hide-on-mobile hide-on-tablet number">${formatNumber(item.avg_team_kill_score, 2)}</td>
-                        <td class="hide-on-mobile number">
+                        <td class="number" data-metric="rank">${formatPercent(item.endgame_win_percent)}%</td>
+                        <td class="number" data-metric="combat">${formatNumber(item.avg_team_kill_score, 2)}</td>
+                        <td class="number" data-metric="combat">${damageCell(item)}</td>
+                        <td class="number" data-metric="gain">
                             <div>${formatPercent(item.positive_game_count_percent)}%</div>
                             <div class="sub-stat">+${formatNumber(item.positive_avg_mmr_gain, 1)}</div>
                         </td>
-                        <td class="hide-on-mobile number">
+                        <td class="number" data-metric="gain">
                             <div>${formatPercent(item.negative_game_count_percent)}%</div>
                             <div class="sub-stat">${formatNumber(item.negative_avg_mmr_gain, 1)}</div>
                         </td>
@@ -1064,7 +1093,7 @@ document.addEventListener('DOMContentLoaded', function() {
             html += '</div>'; // tab-content 종료
         });
 
-        element.innerHTML = html;
+        element.innerHTML = metricViewBarHtml() + html;
 
         // 장비 탭 전용 함수 등록 (장비 영역 내에서만 탭 전환)
         window.openEquipmentTab = function(evt, tabName) {
@@ -1122,7 +1151,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         let html = '';
         html += '<div class="equipment-scroll-container" style="max-height: 500px; overflow-y: auto; border: 1px solid #333;">';
-        html += '<div class="table-wrapper" style="margin: 0;"><table class="sortable-table" id="synergyTable">';
+        html += '<div class="table-wrapper" style="margin: 0;"><table class="sortable-table metric-table" id="synergyTable">';
         html += `
             <thead style="position: sticky; top: 0; background: #f8f9fa; z-index: 10;">
                 <tr>
@@ -1131,13 +1160,14 @@ document.addEventListener('DOMContentLoaded', function() {
                     <th>시너지<span class="info-icon" data-tooltip="이 캐릭터의 평균 획득점수보다 이 파트너와 같은 팀일 때 더 얻는 점수입니다. 게임수가 적으면 0에 가깝게 보정합니다.">ⓘ</span></th>
                     <th>게임수</th>
                     <th>평균획득점수<span class="info-icon" data-tooltip="입장료를 차감하지 않고 게임 내에서 획득한 점수를 나타냅니다.">ⓘ</span></th>
-                    <th>승률</th>
-                    <th class="hide-on-mobile">TOP2</th>
-                    <th class="hide-on-mobile">TOP4</th>
-                    <th class="hide-on-mobile hide-on-tablet">막금구승률</th>
-                    <th class="hide-on-mobile hide-on-tablet">평균TK</th>
-                    <th class="hide-on-mobile">이득확률</th>
-                    <th class="hide-on-mobile">손실확률</th>
+                    <th data-metric="rank">승률</th>
+                    <th data-metric="rank">TOP2</th>
+                    <th data-metric="rank">TOP4</th>
+                    <th data-metric="rank">막금구승률</th>
+                    <th data-metric="combat">평균TK</th>
+                    <th data-metric="combat">피해량<span class="info-icon" data-tooltip="다른 플레이어에게 준 평균 피해량입니다. 아래는 분당 피해량이며, 피해량을 수집하기 시작한 뒤의 게임만 집계됩니다.">ⓘ</span></th>
+                    <th data-metric="gain">이득확률</th>
+                    <th data-metric="gain">손실확률</th>
                 </tr>
             </thead>
             <tbody>
@@ -1185,31 +1215,32 @@ document.addEventListener('DOMContentLoaded', function() {
                         ${formatNumber(item.avg_mmr_gain, 1)}
                         ${diffHtml(item.avg_mmr_gain, base.avg_mmr_gain, 1, false, true)}
                     </td>
-                    <td class="number">
+                    <td class="number" data-metric="rank">
                         <div>${formatPercent(item.top1_count_percent)}%</div>
                         ${diffHtml(item.top1_count_percent, base.top1_count_percent, 2, true, true)}
                     </td>
-                    <td class="hide-on-mobile number">
+                    <td class="number" data-metric="rank">
                         <div>${formatPercent(item.top2_count_percent)}%</div>
                         ${diffHtml(item.top2_count_percent, base.top2_count_percent, 2, true, true)}
                     </td>
-                    <td class="hide-on-mobile number">
+                    <td class="number" data-metric="rank">
                         <div>${formatPercent(item.top4_count_percent)}%</div>
                         ${diffHtml(item.top4_count_percent, base.top4_count_percent, 2, true, true)}
                     </td>
-                    <td class="hide-on-mobile hide-on-tablet number">
+                    <td class="number" data-metric="rank">
                         ${formatPercent(item.endgame_win_percent)}%
                         ${diffHtml(item.endgame_win_percent, base.endgame_win_percent, 2, true, true)}
                     </td>
-                    <td class="hide-on-mobile hide-on-tablet number">
+                    <td class="number" data-metric="combat">
                         ${formatNumber(item.avg_team_kill_score, 2)}
                         ${diffHtml(item.avg_team_kill_score, base.avg_team_kill_score, 2, false, true)}
                     </td>
-                    <td class="hide-on-mobile number">
+                    <td class="number" data-metric="combat">${damageCell(item, base)}</td>
+                    <td class="number" data-metric="gain">
                         <div>${formatPercent(item.positive_game_count_percent)}%</div>
                         ${diffHtml(item.positive_game_count_percent, base.positive_game_count_percent, 2, true, true)}
                     </td>
-                    <td class="hide-on-mobile number">
+                    <td class="number" data-metric="gain">
                         <div>${formatPercent(item.negative_game_count_percent)}%</div>
                         ${diffHtml(item.negative_game_count_percent, base.negative_game_count_percent, 2, true, false)}
                     </td>
@@ -1219,7 +1250,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         html += '</tbody></table></div></div>';
 
-        element.innerHTML = html;
+        element.innerHTML = metricViewBarHtml() + html;
 
         // 툴팁 포지셔닝 이벤트 추가
         setupTooltips(element);
@@ -1289,7 +1320,7 @@ document.addEventListener('DOMContentLoaded', function() {
         html += renderTraitsContent(traitsData);
         html += '</div>';
 
-        element.innerHTML = html;
+        element.innerHTML = metricViewBarHtml() + html;
 
         // 탭 전환 함수를 전역으로 등록
         window.openTraitTab = function(evt, tabName) {
@@ -1324,20 +1355,21 @@ document.addEventListener('DOMContentLoaded', function() {
         // 상위 12개만 표시
         const displayData = combinationsData.slice(0, 12);
 
-        let html = '<div class="table-wrapper"><table class="sortable-table">';
+        let html = '<div class="table-wrapper"><table class="sortable-table metric-table">';
         html += `
             <thead>
                 <tr>
                     <th>특성 조합</th>
                     <th>사용수</th>
                     <th>평균획득점수<span class="info-icon" data-tooltip="입장료를 차감하지 않고 게임 내에서 획득한 점수를 나타냅니다.">ⓘ</span></th>
-                    <th>승률</th>
-                    <th class="hide-on-mobile">TOP2</th>
-                    <th class="hide-on-mobile">TOP4</th>
-                    <th class="hide-on-mobile hide-on-tablet">막금구승률</th>
-                    <th class="hide-on-mobile hide-on-tablet">평균TK</th>
-                    <th class="hide-on-mobile">이득확률</th>
-                    <th class="hide-on-mobile">손실확률</th>
+                    <th data-metric="rank">승률</th>
+                    <th data-metric="rank">TOP2</th>
+                    <th data-metric="rank">TOP4</th>
+                    <th data-metric="rank">막금구승률</th>
+                    <th data-metric="combat">평균TK</th>
+                    <th data-metric="combat">피해량<span class="info-icon" data-tooltip="다른 플레이어에게 준 평균 피해량입니다. 아래는 분당 피해량이며, 피해량을 수집하기 시작한 뒤의 게임만 집계됩니다.">ⓘ</span></th>
+                    <th data-metric="gain">이득확률</th>
+                    <th data-metric="gain">손실확률</th>
                 </tr>
             </thead>
             <tbody id="trait-combination-tbody">
@@ -1399,25 +1431,26 @@ document.addEventListener('DOMContentLoaded', function() {
                     <td>${traitIconsHtml}</td>
                     <td class="number">${formatNumber(item.game_count)}</td>
                     <td class="number">${formatNumber(item.avg_mmr_gain, 1)}</td>
-                    <td class="number">
+                    <td class="number" data-metric="rank">
                         <div>${formatPercent(item.top1_count_percent)}%</div>
                         <div class="sub-stat">${formatNumber(item.top1_count)}</div>
                     </td>
-                    <td class="hide-on-mobile number">
+                    <td class="number" data-metric="rank">
                         <div>${formatPercent(item.top2_count_percent)}%</div>
                         <div class="sub-stat">${formatNumber(item.top2_count)}</div>
                     </td>
-                    <td class="hide-on-mobile number">
+                    <td class="number" data-metric="rank">
                         <div>${formatPercent(item.top4_count_percent)}%</div>
                         <div class="sub-stat">${formatNumber(item.top4_count)}</div>
                     </td>
-                    <td class="hide-on-mobile hide-on-tablet number">${formatPercent(item.endgame_win_percent)}%</td>
-                    <td class="hide-on-mobile hide-on-tablet number">${formatNumber(item.avg_team_kill_score, 2)}</td>
-                    <td class="hide-on-mobile number">
+                    <td class="number" data-metric="rank">${formatPercent(item.endgame_win_percent)}%</td>
+                    <td class="number" data-metric="combat">${formatNumber(item.avg_team_kill_score, 2)}</td>
+                    <td class="number" data-metric="combat">${damageCell(item)}</td>
+                    <td class="number" data-metric="gain">
                         <div>${formatPercent(item.positive_game_count_percent)}%</div>
                         <div class="sub-stat">+${formatNumber(item.positive_avg_mmr_gain, 1)}</div>
                     </td>
-                    <td class="hide-on-mobile number">
+                    <td class="number" data-metric="gain">
                         <div>${formatPercent(item.negative_game_count_percent)}%</div>
                         <div class="sub-stat">${formatNumber(item.negative_avg_mmr_gain, 1)}</div>
                     </td>
@@ -1469,20 +1502,21 @@ document.addEventListener('DOMContentLoaded', function() {
 
         // 스크롤 가능한 영역으로 감싸기
         html += '<div class="trait-scroll-container" style="max-height: 500px; overflow-y: auto; border: 1px solid #333;">';
-        html += '<div class="table-wrapper" style="margin: 0;"><table class="sortable-table">';
+        html += '<div class="table-wrapper" style="margin: 0;"><table class="sortable-table metric-table">';
         html += `
             <thead style="position: sticky; top: 0; background: #f8f9fa; z-index: 10;">
                 <tr>
                     <th>특성</th>
                     <th>사용수</th>
                     <th>평균획득점수<span class="info-icon" data-tooltip="입장료를 차감하지 않고 게임 내에서 획득한 점수를 나타냅니다.">ⓘ</span></th>
-                    <th>승률</th>
-                    <th class="hide-on-mobile">TOP2</th>
-                    <th class="hide-on-mobile">TOP4</th>
-                    <th class="hide-on-mobile hide-on-tablet">막금구승률</th>
-                    <th class="hide-on-mobile hide-on-tablet">평균TK</th>
-                    <th class="hide-on-mobile">이득확률</th>
-                    <th class="hide-on-mobile">손실확률</th>
+                    <th data-metric="rank">승률</th>
+                    <th data-metric="rank">TOP2</th>
+                    <th data-metric="rank">TOP4</th>
+                    <th data-metric="rank">막금구승률</th>
+                    <th data-metric="combat">평균TK</th>
+                    <th data-metric="combat">피해량<span class="info-icon" data-tooltip="다른 플레이어에게 준 평균 피해량입니다. 아래는 분당 피해량이며, 피해량을 수집하기 시작한 뒤의 게임만 집계됩니다.">ⓘ</span></th>
+                    <th data-metric="gain">이득확률</th>
+                    <th data-metric="gain">손실확률</th>
                 </tr>
             </thead>
             <tbody id="trait-tbody">
@@ -1527,25 +1561,26 @@ document.addEventListener('DOMContentLoaded', function() {
                     </td>
                     <td class="number">${formatNumber(item.game_count)}</td>
                     <td class="number">${formatNumber(item.avg_mmr_gain, 1)}</td>
-                    <td class="number">
+                    <td class="number" data-metric="rank">
                         <div>${formatPercent(item.top1_count_percent)}%</div>
                         <div class="sub-stat">${formatNumber(item.top1_count)}</div>
                     </td>
-                    <td class="hide-on-mobile number">
+                    <td class="number" data-metric="rank">
                         <div>${formatPercent(item.top2_count_percent)}%</div>
                         <div class="sub-stat">${formatNumber(item.top2_count)}</div>
                     </td>
-                    <td class="hide-on-mobile number">
+                    <td class="number" data-metric="rank">
                         <div>${formatPercent(item.top4_count_percent)}%</div>
                         <div class="sub-stat">${formatNumber(item.top4_count)}</div>
                     </td>
-                    <td class="hide-on-mobile hide-on-tablet number">${formatPercent(item.endgame_win_percent)}%</td>
-                    <td class="hide-on-mobile hide-on-tablet number">${formatNumber(item.avg_team_kill_score, 2)}</td>
-                    <td class="hide-on-mobile number">
+                    <td class="number" data-metric="rank">${formatPercent(item.endgame_win_percent)}%</td>
+                    <td class="number" data-metric="combat">${formatNumber(item.avg_team_kill_score, 2)}</td>
+                    <td class="number" data-metric="combat">${damageCell(item)}</td>
+                    <td class="number" data-metric="gain">
                         <div>${formatPercent(item.positive_game_count_percent)}%</div>
                         <div class="sub-stat">+${formatNumber(item.positive_avg_mmr_gain, 1)}</div>
                     </td>
-                    <td class="hide-on-mobile number">
+                    <td class="number" data-metric="gain">
                         <div>${formatPercent(item.negative_game_count_percent)}%</div>
                         <div class="sub-stat">${formatNumber(item.negative_avg_mmr_gain, 1)}</div>
                     </td>
@@ -1656,6 +1691,31 @@ document.addEventListener('DOMContentLoaded', function() {
     /**
      * Helper: 숫자 포맷팅
      */
+    /** 지표 묶음 전환 칩 (public/js/metric-view.js). 페이지 안 모든 표가 같은 묶음을 따른다 */
+    function metricViewBarHtml() {
+        return typeof window.metricViewBar === 'function' ? window.metricViewBar() : '';
+    }
+
+    /**
+     * 피해량 칸: 평균 피해량 + 아래 분당 피해량. 수집 전 게임만 있으면 '-'
+     * base 를 주면(시너지 표) 이 캐릭터 평균 대비 차이를 색으로 덧붙인다
+     */
+    function damageCell(item, base) {
+        if (item.avg_damage === null || item.avg_damage === undefined) return '-';
+        let html = `<div>${formatNumber(item.avg_damage)}</div>`;
+        if (base && base.avg_damage !== null && base.avg_damage !== undefined) {
+            const diff = item.avg_damage - base.avg_damage;
+            if (Math.abs(diff) >= 1) {
+                const color = diff > 0 ? '#4caf50' : '#f44336';
+                html += `<div class="sub-stat" style="color: ${color}; font-weight: bold;">${diff > 0 ? '+' : ''}${formatNumber(diff)}</div>`;
+            }
+        }
+        if (item.avg_damage_per_min !== null && item.avg_damage_per_min !== undefined) {
+            html += `<div class="sub-stat">분당 ${formatNumber(item.avg_damage_per_min)}</div>`;
+        }
+        return html;
+    }
+
     function formatNumber(value, decimals = 0) {
         if (value === null || value === undefined) return '0';
         return Number(value).toLocaleString('en-US', {
@@ -1746,20 +1806,21 @@ document.addEventListener('DOMContentLoaded', function() {
         // 서버가 사용수(game_count) 내림차순으로 준다
         const rows = (data.data || []).slice(0, SKILL_ORDER_MAX_ROWS);
 
-        let html = '<div class="table-wrapper"><table class="sortable-table skill-order-table">';
+        let html = '<div class="table-wrapper"><table class="sortable-table metric-table skill-order-table">';
         html += `
             <thead>
                 <tr>
                     <th>마스터 순서</th>
                     <th>픽률</th>
                     <th>평균획득점수<span class="info-icon" data-tooltip="입장료를 차감하지 않고 게임 내에서 획득한 점수를 나타냅니다.">ⓘ</span></th>
-                    <th>승률</th>
-                    <th class="hide-on-mobile">TOP2</th>
-                    <th class="hide-on-mobile">TOP4</th>
-                    <th class="hide-on-mobile hide-on-tablet">막금구승률</th>
-                    <th class="hide-on-mobile hide-on-tablet">평균TK</th>
-                    <th class="hide-on-mobile">이득확률</th>
-                    <th class="hide-on-mobile">손실확률</th>
+                    <th data-metric="rank">승률</th>
+                    <th data-metric="rank">TOP2</th>
+                    <th data-metric="rank">TOP4</th>
+                    <th data-metric="rank">막금구승률</th>
+                    <th data-metric="combat">평균TK</th>
+                    <th data-metric="combat">피해량<span class="info-icon" data-tooltip="다른 플레이어에게 준 평균 피해량입니다. 아래는 분당 피해량이며, 피해량을 수집하기 시작한 뒤의 게임만 집계됩니다.">ⓘ</span></th>
+                    <th data-metric="gain">이득확률</th>
+                    <th data-metric="gain">손실확률</th>
                 </tr>
             </thead>
             <tbody>
@@ -1774,25 +1835,26 @@ document.addEventListener('DOMContentLoaded', function() {
                         <div class="sub-stat">${formatNumber(item.game_count)}</div>
                     </td>
                     <td class="number">${formatNumber(item.avg_mmr_gain, 1)}</td>
-                    <td class="number">
+                    <td class="number" data-metric="rank">
                         <div>${formatPercent(item.top1_count_percent)}%</div>
                         <div class="sub-stat">${formatNumber(item.top1_count)}</div>
                     </td>
-                    <td class="hide-on-mobile number">
+                    <td class="number" data-metric="rank">
                         <div>${formatPercent(item.top2_count_percent)}%</div>
                         <div class="sub-stat">${formatNumber(item.top2_count)}</div>
                     </td>
-                    <td class="hide-on-mobile number">
+                    <td class="number" data-metric="rank">
                         <div>${formatPercent(item.top4_count_percent)}%</div>
                         <div class="sub-stat">${formatNumber(item.top4_count)}</div>
                     </td>
-                    <td class="hide-on-mobile hide-on-tablet number">${formatPercent(item.endgame_win_percent)}%</td>
-                    <td class="hide-on-mobile hide-on-tablet number">${formatNumber(item.avg_team_kill_score, 2)}</td>
-                    <td class="hide-on-mobile number">
+                    <td class="number" data-metric="rank">${formatPercent(item.endgame_win_percent)}%</td>
+                    <td class="number" data-metric="combat">${formatNumber(item.avg_team_kill_score, 2)}</td>
+                    <td class="number" data-metric="combat">${damageCell(item)}</td>
+                    <td class="number" data-metric="gain">
                         <div>${formatPercent(item.positive_game_count_percent)}%</div>
                         <div class="sub-stat">+${formatNumber(item.positive_avg_mmr_gain, 1)}</div>
                     </td>
-                    <td class="hide-on-mobile number">
+                    <td class="number" data-metric="gain">
                         <div>${formatPercent(item.negative_game_count_percent)}%</div>
                         <div class="sub-stat">${formatNumber(item.negative_avg_mmr_gain, 1)}</div>
                     </td>
@@ -1828,7 +1890,7 @@ document.addEventListener('DOMContentLoaded', function() {
             html += '</div>';
         });
 
-        element.innerHTML = html;
+        element.innerHTML = metricViewBarHtml() + html;
 
         element.querySelectorAll('.skill-master-button').forEach(button => {
             button.addEventListener('click', function() {

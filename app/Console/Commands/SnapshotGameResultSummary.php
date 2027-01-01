@@ -38,6 +38,8 @@ class SnapshotGameResultSummary extends Command
         'avg_mmr_gain',
         'avg_team_kill_score',
         'endgame_win_percent',
+        'avg_damage',
+        'avg_damage_per_min',
     ];
 
     public function handle(): int

@@ -69,6 +69,8 @@ class GameResultSummaryService extends BaseSummaryService
             'endgame_win_percent' => $gameResult['endgameWinPercent'],
             'avg_mmr_gain' => $gameResult['avgMmrGain'],
             'avg_team_kill_score' => $gameResult['avgTeamKillScore'],
+            'avg_damage' => $gameResult['avgDamage'] ?? null,
+            'avg_damage_per_min' => $gameResult['avgDamagePerMin'] ?? null,
             'positive_avg_mmr_gain' => $gameResult['positiveAvgMmrGain'],
             'negative_avg_mmr_gain' => $gameResult['negativeAvgMmrGain'],
             'updated_at' => now(),
@@ -147,7 +149,8 @@ class GameResultSummaryService extends BaseSummaryService
                 DB::raw("RANK() OVER (ORDER BY positive_game_count_percent DESC) AS positive_game_count_percent_rank"),
                 DB::raw("RANK() OVER (ORDER BY negative_game_count_percent ASC) AS negative_game_count_percent_rank"),
                 DB::raw("RANK() OVER (ORDER BY positive_avg_mmr_gain DESC) AS positive_avg_mmr_gain_rank"),
-                DB::raw("RANK() OVER (ORDER BY negative_avg_mmr_gain DESC) AS negative_avg_mmr_gain_rank")
+                DB::raw("RANK() OVER (ORDER BY negative_avg_mmr_gain DESC) AS negative_avg_mmr_gain_rank"),
+                ...$this->damageRankSelects($tableName, '')
             )
             ->where($subQueryFilter);
 
@@ -156,6 +159,22 @@ class GameResultSummaryService extends BaseSummaryService
             ->where('character_name', $filters['character_name'])
             ->where('weapon_type', $filters['weapon_type'])
             ->first();
+    }
+
+    /**
+     * 피해량 순위. 피해량이 없는 행(NULL)은 DESC 정렬에서 맨 뒤로 간다.
+     * 컬럼을 붙이기 전에 만들어진 테이블(섀도 교체 직전 복사본 등)에서도 깨지지 않게 확인한다
+     */
+    private function damageRankSelects(string $tableName, string $partition): array
+    {
+        if (!Schema::hasColumn($tableName, 'avg_damage')) {
+            return [];
+        }
+
+        return [
+            DB::raw("RANK() OVER ({$partition}ORDER BY avg_damage DESC) AS avg_damage_rank"),
+            DB::raw("RANK() OVER ({$partition}ORDER BY avg_damage_per_min DESC) AS avg_damage_per_min_rank"),
+        ];
     }
 
     public function getDetailBulk(array $filters, array $tierRange)
@@ -190,7 +209,8 @@ class GameResultSummaryService extends BaseSummaryService
                 DB::raw("RANK() OVER (PARTITION BY min_tier ORDER BY negative_game_count_percent ASC) AS negative_game_count_percent_rank"),
                 DB::raw("RANK() OVER (PARTITION BY min_tier ORDER BY positive_avg_mmr_gain DESC) AS positive_avg_mmr_gain_rank"),
                 DB::raw("RANK() OVER (PARTITION BY min_tier ORDER BY negative_avg_mmr_gain DESC) AS negative_avg_mmr_gain_rank"),
-                DB::raw("COUNT(*) OVER (PARTITION BY min_tier) AS rank_count")
+                DB::raw("COUNT(*) OVER (PARTITION BY min_tier) AS rank_count"),
+                ...$this->damageRankSelects($tableName, 'PARTITION BY min_tier ')
             )
             ->where($baseFilters);
 

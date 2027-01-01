@@ -172,6 +172,72 @@ class VersionedGameTableManager
         }
     }
 
+    /**
+     * 피해량 컬럼 (2027-01 추가). 테이블을 새로 만들 때도, 예전 테이블에도 같은 경로로 붙인다.
+     * 컬럼은 맨 뒤에 붙어서 MariaDB 가 즉시(INSTANT) 추가한다.
+     */
+    private static array $columnsChecked = [];
+
+    /**
+     * 수집 중에 호출된다. 집계 쿼리가 테이블을 오래 잡고 있으면 ALTER 가 메타데이터 잠금을 기다리며
+     * 뒤따르는 INSERT 까지 막으므로 5초만 기다리고, 못 붙이면 false (그 게임은 피해량 없이 저장)
+     */
+    public function ensureGameResultDamageColumns(string $tableName): bool
+    {
+        return $this->addMissingColumns($tableName, 5, [
+            'damage_to_player' => fn (Blueprint $table) => $table->integer('damage_to_player')->nullable()->comment('플레이어에게 준 총 피해량'),
+            'play_time' => fn (Blueprint $table) => $table->integer('play_time')->nullable()->comment('게임을 마칠 때까지의 시간(초)'),
+        ]);
+    }
+
+    public function ensureSummaryDamageColumns(string $tableName): void
+    {
+        $this->addMissingColumns($tableName, null, [
+            'avg_damage' => fn (Blueprint $table) => $table->decimal('avg_damage', 10, 1)->nullable()->comment('평균 피해량 (플레이어에게 준 피해)'),
+            'avg_damage_per_min' => fn (Blueprint $table) => $table->decimal('avg_damage_per_min', 10, 1)->nullable()->comment('분당 피해량'),
+        ]);
+    }
+
+    /**
+     * 수집은 매분 돌므로 프로세스당 한 번만 확인한다.
+     * $lockWaitSeconds 를 주면 그만큼만 잠금을 기다리고 실패 시 false, 안 주면 예외를 그대로 던진다
+     */
+    private function addMissingColumns(string $tableName, ?int $lockWaitSeconds, array $definitions): bool
+    {
+        if (isset(self::$columnsChecked[$tableName])) {
+            return true;
+        }
+        $missing = array_diff_key($definitions, array_flip(Schema::getColumnListing($tableName)));
+        if ($missing) {
+            $previousWait = null;
+            try {
+                if ($lockWaitSeconds !== null) {
+                    $previousWait = DB::selectOne('SELECT @@SESSION.lock_wait_timeout AS v')->v;
+                    DB::statement('SET SESSION lock_wait_timeout = ' . (int) $lockWaitSeconds);
+                }
+                Schema::table($tableName, function (Blueprint $table) use ($missing) {
+                    foreach ($missing as $define) {
+                        $define($table);
+                    }
+                });
+            } catch (\Throwable $e) {
+                if ($lockWaitSeconds === null) {
+                    throw $e;
+                }
+                \Illuminate\Support\Facades\Log::warning("add columns to {$tableName} failed: " . $e->getMessage());
+
+                return false;
+            } finally {
+                if ($previousWait !== null) {
+                    DB::statement('SET SESSION lock_wait_timeout = ' . (int) $previousWait);
+                }
+            }
+        }
+        self::$columnsChecked[$tableName] = true;
+
+        return true;
+    }
+
     // ==================== Summary Tables ====================
 
     public function ensureGameResultSummaryTableExists(string $tableName): void
@@ -207,6 +273,8 @@ class VersionedGameTableManager
                 $table->timestamps();
             });
         }
+
+        $this->ensureSummaryDamageColumns($tableName);
     }
 
     public function ensureGameResultRankSummaryTableExists(string $tableName): void
@@ -231,6 +299,8 @@ class VersionedGameTableManager
                 $table->timestamps();
             });
         }
+
+        $this->ensureSummaryDamageColumns($tableName);
     }
 
     public function ensureGameResultEquipmentSummaryTableExists(string $tableName): void
@@ -255,6 +325,8 @@ class VersionedGameTableManager
                 $table->timestamps();
             });
         }
+
+        $this->ensureSummaryDamageColumns($tableName);
     }
 
     public function ensureGameResultEquipmentMainSummaryTableExists(string $tableName): void
@@ -348,6 +420,8 @@ class VersionedGameTableManager
                 $table->timestamps();
             });
         }
+
+        $this->ensureSummaryDamageColumns($tableName);
     }
 
     public function ensureGameResultTraitSummaryTableExists(string $tableName): void
@@ -373,6 +447,8 @@ class VersionedGameTableManager
                 $table->timestamps();
             });
         }
+
+        $this->ensureSummaryDamageColumns($tableName);
     }
 
     public function ensureGameResultTraitCombinationSummaryTableExists(string $tableName): void
@@ -408,6 +484,8 @@ class VersionedGameTableManager
                 $table->timestamps();
             });
         }
+
+        $this->ensureSummaryDamageColumns($tableName);
     }
 
     public function ensureGameResultSkillOrderSummaryTableExists(string $tableName): void
@@ -445,6 +523,8 @@ class VersionedGameTableManager
                 $table->timestamps();
             });
         }
+
+        $this->ensureSummaryDamageColumns($tableName);
     }
 
     public function ensureGameResultSynergySummaryTableExists(string $tableName): void
@@ -491,6 +571,8 @@ class VersionedGameTableManager
                     ->comment('시너지 점수: 기준 캐릭터 평균 대비 추가 획득점수 (표본 수 보정)');
             });
         }
+
+        $this->ensureSummaryDamageColumns($tableName);
     }
 
     public function ensureGameResultTraitMainSummaryTableExists(string $tableName): void

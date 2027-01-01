@@ -394,6 +394,7 @@ class GameResultService
                     try {
                         // 테이블 존재 확인
                         $versionedGameTableManager->ensureGameResultTableExists($gameResultTableName);
+                        $hasDamageColumns = $versionedGameTableManager->ensureGameResultDamageColumns($gameResultTableName);
                         $versionedGameTableManager->ensureGameResultSkillBuildTableExists($gameResultSkillBuildTableName);
                         $versionedGameTableManager->ensureGameResultEquipmentOrderTableExists($gameResultEquipmentOrderTableName);
                         $versionedGameTableManager->ensureGameResultFirstEquipmentOrderTableExists($gameResultFirstEquipmentOrderTableName);
@@ -441,6 +442,8 @@ class GameResultService
                                 'player_death_score' => $item['playerDeaths'] ?? null,
                                 'player_assist_score' => $item['playerAssistant'] ?? null,
                                 'team_kill_score' => $item['teamKill'] ?? null,
+                                'damage_to_player' => $item['damageToPlayer'] ?? null, // 플레이어에게 준 총 피해량
+                                'play_time' => $item['playTime'] ?? null, // 이 플레이어가 게임을 마칠 때까지의 시간(초)
                                 'start_at' => Carbon::parse($item['startDtm'])->format('Y-m-d H:i:s'),
                                 'version_season' => $item['versionSeason'] ?? null,
                                 'version_major' => $item['versionMajor'] ?? null,
@@ -450,6 +453,13 @@ class GameResultService
                                 'union_rank' => $item['squadRumbleRank'] ?? null,
                                 'created_at' => now(),
                             ];
+                        }
+                        if (!$hasDamageColumns) {
+                            // 컬럼을 아직 못 붙였으면 (잠금 대기 실패) 피해량 없이 저장한다
+                            foreach ($gameResults as &$row) {
+                                unset($row['damage_to_player'], $row['play_time']);
+                            }
+                            unset($row);
                         }
 
                         // GameResult Bulk Insert
@@ -635,6 +645,7 @@ class GameResultService
                 DB::raw('SUM(CASE WHEN (gr.mmr_gain + gr.mmr_cost) < 0 THEN 1 ELSE 0 END) as negative_count'),
                 DB::raw('IFNULL(AVG(CASE WHEN gr.mmr_gain + gr.mmr_cost > 0 THEN gr.mmr_gain + gr.mmr_cost END), 0) as positive_avg_mmr_gain'),
                 DB::raw('IFNULL(AVG(CASE WHEN gr.mmr_gain + gr.mmr_cost < 0 THEN gr.mmr_gain + gr.mmr_cost END), 0) as negative_avg_mmr_gain'),
+                ...DamageStats::selects('gr'),
             )
             ->where('gr.matching_mode', 3) // 랭크모드만
             ->groupBy('gr.character_id',
@@ -681,6 +692,7 @@ class GameResultService
                 DB::raw('SUM(CASE WHEN (gr.mmr_gain + gr.mmr_cost) < 0 THEN 1 ELSE 0 END) as negative_count'),
                 DB::raw('IFNULL(AVG(CASE WHEN gr.mmr_gain + gr.mmr_cost > 0 THEN gr.mmr_gain + gr.mmr_cost END), 0) as positive_avg_mmr_gain'),
                 DB::raw('IFNULL(AVG(CASE WHEN gr.mmr_gain + gr.mmr_cost < 0 THEN gr.mmr_gain + gr.mmr_cost END), 0) as negative_avg_mmr_gain'),
+                ...DamageStats::selects('gr'),
             )
             ->where('gr.matching_mode', 3) // 랭크모드만
             ->groupBy(
@@ -733,6 +745,7 @@ class GameResultService
                 DB::raw('SUM(CASE WHEN (gr.mmr_gain + gr.mmr_cost) < 0 THEN 1 ELSE 0 END) as negative_count'),
                 DB::raw('IFNULL(AVG(CASE WHEN gr.mmr_gain + gr.mmr_cost > 0 THEN gr.mmr_gain + gr.mmr_cost END), 0) as positive_avg_mmr_gain'),
                 DB::raw('IFNULL(AVG(CASE WHEN gr.mmr_gain + gr.mmr_cost < 0 THEN gr.mmr_gain + gr.mmr_cost END), 0) as negative_avg_mmr_gain'),
+                ...DamageStats::selects('gr'),
             )
             ->where('gr.matching_mode', 3) // 랭크모드만
             ->groupBy(
@@ -786,6 +799,7 @@ class GameResultService
                 DB::raw('SUM(CASE WHEN (gr.mmr_gain + gr.mmr_cost) < 0 THEN 1 ELSE 0 END) as negative_count'),
                 DB::raw('IFNULL(AVG(CASE WHEN gr.mmr_gain + gr.mmr_cost > 0 THEN gr.mmr_gain + gr.mmr_cost END), 0) as positive_avg_mmr_gain'),
                 DB::raw('IFNULL(AVG(CASE WHEN gr.mmr_gain + gr.mmr_cost < 0 THEN gr.mmr_gain + gr.mmr_cost END), 0) as negative_avg_mmr_gain'),
+                ...DamageStats::selects('gr'),
             )
             ->where('gr.matching_mode', 3) // 랭크모드만
             ->groupBy(
@@ -851,7 +865,8 @@ class GameResultService
                 DB::raw('AVG(gr.team_kill_score) as avg_team_kill_score'),
                 DB::raw('SUM(CASE WHEN gr.game_rank <= 4 THEN 1 ELSE 0 END) AS top4_count'),
                 DB::raw('SUM(CASE WHEN gr.game_rank <= 2 THEN 1 ELSE 0 END) AS top2_count'),
-                DB::raw('SUM(CASE WHEN gr.game_rank = 1 THEN 1 ELSE 0 END) AS top1_count')
+                DB::raw('SUM(CASE WHEN gr.game_rank = 1 THEN 1 ELSE 0 END) AS top1_count'),
+                ...DamageStats::selects('gr'),
             )
             ->where('gr.matching_mode', 3) // 랭크모드만
             ->whereNotNull('e.item_type2')
@@ -899,6 +914,8 @@ class GameResultService
                 'negativeGameCount' => $item->negative_count,
                 'avgMmrGain' => round($item->avg_mmr_gain,1),
                 'avgTeamKillScore' => $item->avg_team_kill_score !== null ? round($item->avg_team_kill_score,2) : 0,
+                'avgDamage' => $item->avg_damage !== null ? round($item->avg_damage, 1) : null,
+                'avgDamagePerMin' => $item->avg_damage_per_min !== null ? round($item->avg_damage_per_min, 1) : null,
                 'top1Count' => $item->top1_count,
                 'top2Count' => $item->top2_count,
                 'top4Count' => $item->top4_count,
@@ -1615,7 +1632,8 @@ class GameResultService
                 DB::raw('AVG(gr.team_kill_score) as avg_team_kill_score'),
                 DB::raw('SUM(CASE WHEN gr.game_rank <= 4 THEN 1 ELSE 0 END) AS top4_count'),
                 DB::raw('SUM(CASE WHEN gr.game_rank <= 2 THEN 1 ELSE 0 END) AS top2_count'),
-                DB::raw('SUM(CASE WHEN gr.game_rank = 1 THEN 1 ELSE 0 END) AS top1_count')
+                DB::raw('SUM(CASE WHEN gr.game_rank = 1 THEN 1 ELSE 0 END) AS top1_count'),
+                ...DamageStats::selects('gr'),
             )
             ->where('gr.matching_mode', 3)
             ->whereNotNull('e.item_type2')
@@ -1661,6 +1679,8 @@ class GameResultService
                 'negativeGameCount' => $item->negative_count,
                 'avgMmrGain' => round($item->avg_mmr_gain, 1),
                 'avgTeamKillScore' => $item->avg_team_kill_score !== null ? round($item->avg_team_kill_score, 2) : 0,
+                'avgDamage' => $item->avg_damage !== null ? round($item->avg_damage, 1) : null,
+                'avgDamagePerMin' => $item->avg_damage_per_min !== null ? round($item->avg_damage_per_min, 1) : null,
                 'top1Count' => $item->top1_count,
                 'top2Count' => $item->top2_count,
                 'top4Count' => $item->top4_count,
@@ -2018,7 +2038,8 @@ class GameResultService
                 DB::raw('AVG(gr1.team_kill_score) as avg_team_kill_score'),
                 DB::raw('SUM(CASE WHEN gr1.game_rank <= 4 THEN 1 ELSE 0 END) AS top4_count'),
                 DB::raw('SUM(CASE WHEN gr1.game_rank <= 2 THEN 1 ELSE 0 END) AS top2_count'),
-                DB::raw('SUM(CASE WHEN gr1.game_rank = 1 THEN 1 ELSE 0 END) AS top1_count')
+                DB::raw('SUM(CASE WHEN gr1.game_rank = 1 THEN 1 ELSE 0 END) AS top1_count'),
+                ...DamageStats::selects('gr1'),
             )
             ->where('gr1.matching_mode', 3)
             ->whereNotNull('e1.item_type2')
@@ -2086,6 +2107,8 @@ class GameResultService
                 'positiveAvgMmrGain' => round($item->avg_positive_mmr_gain ?? 0, 1),
                 'negativeAvgMmrGain' => round($item->avg_negative_mmr_gain ?? 0, 1),
                 'avgTeamKillScore' => $item->avg_team_kill_score !== null ? round($item->avg_team_kill_score, 2) : 0,
+                'avgDamage' => $item->avg_damage !== null ? round($item->avg_damage, 1) : null,
+                'avgDamagePerMin' => $item->avg_damage_per_min !== null ? round($item->avg_damage_per_min, 1) : null,
             ];
         }
 

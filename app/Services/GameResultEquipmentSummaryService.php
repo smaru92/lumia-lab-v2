@@ -52,6 +52,8 @@ class GameResultEquipmentSummaryService extends BaseSummaryService
             'game_rank_count' => $gameResult->game_rank_count,
             'avg_mmr_gain' => $gameResult->avg_mmr_gain,
             'avg_team_kill_score' => $gameResult->avg_team_kill_score ?? null,
+            'avg_damage' => isset($gameResult->avg_damage) ? round($gameResult->avg_damage, 1) : null,
+            'avg_damage_per_min' => isset($gameResult->avg_damage_per_min) ? round($gameResult->avg_damage_per_min, 1) : null,
             'positive_count' => $gameResult->positive_count,
             'negative_count' => $gameResult->negative_count,
             'positive_avg_mmr_gain' => $gameResult->positive_avg_mmr_gain,
@@ -309,6 +311,7 @@ class GameResultEquipmentSummaryService extends BaseSummaryService
                 $totalPositiveMmrGain = 0;
                 $totalNegativeMmrGain = 0;
                 $totalTeamKillScore = 0;
+                $damage = [];
                 $positiveGames = 0;
                 $negativeGames = 0;
 
@@ -321,6 +324,7 @@ class GameResultEquipmentSummaryService extends BaseSummaryService
                     $negativeCount += $item->negative_count;
                     $totalMmrGain += $item->avg_mmr_gain * $item->game_rank_count;
                     $totalTeamKillScore += ($item->avg_team_kill_score ?? 0) * $item->game_rank_count;
+                    DamageStats::add($damage, $item, $item->game_rank_count);
                     if ($item->positive_count > 0) {
                         $totalPositiveMmrGain += ($item->positive_avg_mmr_gain ?? 0) * $item->positive_count;
                         $positiveGames += $item->positive_count;
@@ -347,6 +351,7 @@ class GameResultEquipmentSummaryService extends BaseSummaryService
                     'top4_count_percent' => $gameCount > 0 ? round($top4Count / $gameCount * 100, 2) : 0,
                     'avg_mmr_gain' => $gameCount > 0 ? round($totalMmrGain / $gameCount, 1) : 0,
                     'avg_team_kill_score' => $gameCount > 0 ? round($totalTeamKillScore / $gameCount, 2) : 0,
+                    ...DamageStats::result($damage),
                     'positive_game_count' => $positiveCount,
                     'negative_game_count' => $negativeCount,
                     'positive_game_count_percent' => $gameCount > 0 ? round($positiveCount / $gameCount * 100, 2) : 0,

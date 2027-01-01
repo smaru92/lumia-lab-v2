@@ -425,3 +425,23 @@
 
 ### 알려진 이슈
 - `InfoController::getTraits()` (`/api/trait`), `getItems()` (`/api/item`)가 `getCharacters()` 복사본 상태라 `v2/data/Character`를 호출해 `characters` 테이블에 upsert한다. `traits` 테이블은 갱신되지 않음
+
+## 최근 변경사항 (2027-01-01)
+
+### 피해량 지표 + 지표 묶음 전환
+- **수집**: API `damageToPlayer`(플레이어에게 준 총 피해) / `playTime`(그 플레이어가 게임을 마칠 때까지의 초) →
+  `game_results_v*.damage_to_player`, `play_time`. 2027-01-01 배포 이후 게임부터 저장되고 그 전 게임은 NULL
+  - 수집 중 컬럼이 없으면 `VersionedGameTableManager::ensureGameResultDamageColumns()` 가 붙인다.
+    집계 쿼리가 테이블을 잡고 있으면 5초만 기다리고, 실패하면 그 게임은 피해량 없이 저장 (INSERT 가 막히지 않게)
+- **집계**: `DamageStats` (SELECT / 저장값 / PHP 가중평균 합산 공용)
+  - 평균 피해량 = `AVG(damage_to_player)` (NULL 제외), 분당 피해량 = 총 피해량 × 60 / 총 생존 시간 (게임별 비율의 평균 아님)
+  - 요약 컬럼 `avg_damage`, `avg_damage_per_min`: 캐릭터 단위 요약 8종 (summary / rank / equipment / tactical_skill / trait /
+    trait_combination / skill_order / synergy) + 지표 추이 스냅샷(누적·일일)
+  - 캐릭터 구분 없는 공통 지표(장비 메인, 초반 장비, 특성 메인)에는 넣지 않는다
+  - 예전 버전 테이블은 마이그레이션 `2027_01_01_000001_add_damage_columns_to_versioned_tables` 가 컬럼만 붙인다 (값은 '-')
+- **화면**: 캐릭터 목록 / 캐릭터 상세 (기본정보, 전체 티어정보, 순위 카드, 전술스킬, 특성, 아이템, 시너지, 스킬 순서, 지표 추이)
+  - 순위가 sub-stat 에 들어가는 표(기본정보·전체 티어정보)는 평균 / 분당을 두 칸으로, 나머지는 한 칸(평균 + 아래 "분당 N")
+- **지표 묶음 전환 칩** (`public/js/metric-view.js`, `partials/metric-view-bar`): 전체 / 순위 / 전투 / 손익
+  - 표에 `metric-table` 클래스, 지표 칸에 `data-metric="rank|combat|gain"`. 이름·티어·픽률·평균획득은 항상 표시
+  - 기본은 전체(모든 지표 표시, 좁은 화면은 가로 스크롤). 한 페이지의 모든 표가 같은 묶음을 따르고 localStorage 에 저장
+  - 이 표들에서는 `hide-on-mobile` / `hide-on-tablet` 을 뺐다 (묶음 전환으로 대신한다)

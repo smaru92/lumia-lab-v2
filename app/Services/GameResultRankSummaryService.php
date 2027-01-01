@@ -52,6 +52,8 @@ class GameResultRankSummaryService extends BaseSummaryService
             'game_rank_count' => $gameResult->game_rank_count,
             'avg_mmr_gain' => $gameResult->avg_mmr_gain,
             'avg_team_kill_score' => $gameResult->avg_team_kill_score ?? null,
+            'avg_damage' => isset($gameResult->avg_damage) ? round($gameResult->avg_damage, 1) : null,
+            'avg_damage_per_min' => isset($gameResult->avg_damage_per_min) ? round($gameResult->avg_damage_per_min, 1) : null,
             'positive_count' => $gameResult->positive_count,
             'negative_count' => $gameResult->negative_count,
             'positive_avg_mmr_gain' => $gameResult->positive_avg_mmr_gain,

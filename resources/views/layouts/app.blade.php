@@ -26,6 +26,7 @@
     @yield('content')
 
     @include('layouts.footer')
+    <script src="{{ asset('js/metric-view.js') }}?v={{ time() }}"></script>
     @stack('scripts')
 
     <script>

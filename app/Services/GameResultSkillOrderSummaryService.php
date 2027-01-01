@@ -237,6 +237,9 @@ class GameResultSkillOrderSummaryService
                     SUM(CASE WHEN gr.mmr_gain + gr.mmr_cost < 0 THEN gr.mmr_gain + gr.mmr_cost ELSE 0 END) AS neg_sum,
                     SUM(gr.team_kill_score) AS tk_sum,
                     COUNT(gr.team_kill_score) AS tk_n,
+                    SUM(gr.damage_to_player) AS dmg_sum,
+                    COUNT(gr.damage_to_player) AS dmg_n,
+                    SUM(CASE WHEN gr.damage_to_player IS NOT NULL THEN gr.play_time END) AS dmg_time,
                     SUM(CASE WHEN gr.game_rank = 1 THEN 1 ELSE 0 END) AS top1,
                     SUM(CASE WHEN gr.game_rank <= 2 THEN 1 ELSE 0 END) AS top2,
                     SUM(CASE WHEN gr.game_rank <= 4 THEN 1 ELSE 0 END) AS top4
@@ -507,6 +510,7 @@ class GameResultSkillOrderSummaryService
             'game_count' => 0, 'mmr_sum' => 0, 'mmr_n' => 0,
             'pos_n' => 0, 'pos_sum' => 0, 'neg_n' => 0, 'neg_sum' => 0,
             'tk_sum' => 0, 'tk_n' => 0, 'top1' => 0, 'top2' => 0, 'top4' => 0,
+            'dmg_sum' => 0, 'dmg_n' => 0, 'dmg_time' => 0,
         ];
 
         foreach ($target as $key => $value) {
@@ -545,6 +549,9 @@ class GameResultSkillOrderSummaryService
             'positive_avg_mmr_gain' => $m['pos_n'] ? round($m['pos_sum'] / $m['pos_n'], 1) : 0,
             'negative_avg_mmr_gain' => $m['neg_n'] ? round($m['neg_sum'] / $m['neg_n'], 1) : 0,
             'avg_team_kill_score' => $m['tk_n'] ? round($m['tk_sum'] / $m['tk_n'], 2) : 0,
+            // 피해량은 2027-01 부터 수집해서 그 전 게임은 빠진다 (DamageStats 참고)
+            'avg_damage' => $m['dmg_n'] ? round($m['dmg_sum'] / $m['dmg_n'], 1) : null,
+            'avg_damage_per_min' => $m['dmg_time'] ? round($m['dmg_sum'] * 60 / $m['dmg_time'], 1) : null,
             'created_at' => $now,
             'updated_at' => $now,
         ];
@@ -608,7 +615,7 @@ class GameResultSkillOrderSummaryService
             $m ??= [
                 'game_count' => 0, 'positive_game_count' => 0, 'negative_game_count' => 0,
                 'top1_count' => 0, 'top2_count' => 0, 'top4_count' => 0,
-                'mmr_sum' => 0, 'pos_sum' => 0, 'neg_sum' => 0, 'tk_sum' => 0,
+                'mmr_sum' => 0, 'pos_sum' => 0, 'neg_sum' => 0, 'tk_sum' => 0, 'damage' => [],
             ];
             $m['game_count'] += $row->game_count;
             $m['positive_game_count'] += $row->positive_game_count;
@@ -620,6 +627,7 @@ class GameResultSkillOrderSummaryService
             $m['pos_sum'] += $row->positive_avg_mmr_gain * $row->positive_game_count;
             $m['neg_sum'] += $row->negative_avg_mmr_gain * $row->negative_game_count;
             $m['tk_sum'] += ($row->avg_team_kill_score ?? 0) * $row->game_count;
+            DamageStats::add($m['damage'], $row, $row->game_count);
             unset($m);
         }
 
@@ -640,6 +648,7 @@ class GameResultSkillOrderSummaryService
                 'endgame_win_percent' => $percent($m['top1_count'], $m['top2_count']),
                 'avg_mmr_gain' => $n ? round($m['mmr_sum'] / $n, 1) : 0,
                 'avg_team_kill_score' => $n ? round($m['tk_sum'] / $n, 2) : 0,
+                ...DamageStats::result($m['damage']),
                 'positive_game_count_percent' => $percent($m['positive_game_count'], $n),
                 'negative_game_count_percent' => $percent($m['negative_game_count'], $n),
                 'positive_avg_mmr_gain' => $m['positive_game_count'] ? round($m['pos_sum'] / $m['positive_game_count'], 1) : 0,

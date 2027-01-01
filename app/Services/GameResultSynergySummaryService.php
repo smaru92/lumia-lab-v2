@@ -71,6 +71,8 @@ class GameResultSynergySummaryService extends BaseSummaryService
             'positive_avg_mmr_gain' => $gameResult['positiveAvgMmrGain'],
             'negative_avg_mmr_gain' => $gameResult['negativeAvgMmrGain'],
             'avg_team_kill_score' => $gameResult['avgTeamKillScore'],
+            'avg_damage' => $gameResult['avgDamage'] ?? null,
+            'avg_damage_per_min' => $gameResult['avgDamagePerMin'] ?? null,
             'updated_at' => now(),
             'created_at' => now(),
         ];

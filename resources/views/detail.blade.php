@@ -16,8 +16,9 @@
     </div>
     <h3>기본정보</h3>
 
+    @include('partials.metric-view-bar')
     <div class="table-wrapper">
-    <table id="gameTable">
+    <table id="gameTable" class="metric-table">
         <thead>
         <tr>
             <th>이름</th>
@@ -26,15 +27,17 @@
             <th>
                 평균획득점수<span class="info-icon" data-tooltip="입장료를 차감하지 않고 게임 내에서 획득한 점수를 나타냅니다.">ⓘ</span>
             </th>
-            <th>승률</th>
-            <th>TOP2</th>
-            <th>TOP4</th>
-            <th>막금구승률</th>
-            <th>평균TK</th>
-            <th>이득확률</th>
-            <th>이득평균점수</th>
-            <th>손실확률</th>
-            <th>손실평균점수</th>
+            <th data-metric="rank">승률</th>
+            <th data-metric="rank">TOP2</th>
+            <th data-metric="rank">TOP4</th>
+            <th data-metric="rank">막금구승률</th>
+            <th data-metric="combat">평균TK</th>
+            <th data-metric="combat">평균 피해량<span class="info-icon" data-tooltip="다른 플레이어에게 준 평균 피해량입니다. 피해량을 수집하기 시작한 뒤의 게임만 집계됩니다.">ⓘ</span></th>
+            <th data-metric="combat">분당 피해량</th>
+            <th data-metric="gain">이득확률</th>
+            <th data-metric="gain">이득평균점수</th>
+            <th data-metric="gain">손실확률</th>
+            <th data-metric="gain">손실평균점수</th>
         </tr>
         </thead>
         <tbody>
@@ -82,39 +85,49 @@
                 {{ number_format($byMain->avg_mmr_gain, 1) }}
                 <div class="sub-stat">{{ number_format($byMain->avg_mmr_gain_rank) }} / {{ number_format($byMainCount) }}</div>
             </td>
-            <td class="number">
+            <td class="number" data-metric="rank">
                 <div>{{ number_format($byMain->top1_count_percent , 2) }}%</div>
                 <div class="sub-stat">{{ number_format($byMain->top1_count_percent_rank) }} / {{ number_format($byMainCount) }}</div>
             </td>
-            <td class="number">
+            <td class="number" data-metric="rank">
                 <div>{{ number_format($byMain->top2_count_percent , 2) }}%</div>
                 <div class="sub-stat">{{ number_format($byMain->top2_count_percent_rank) }} / {{ number_format($byMainCount) }}</div>
             </td>
-            <td class="number">
+            <td class="number" data-metric="rank">
                 <div>{{ number_format($byMain->top4_count_percent , 2) }}%</div>
                 <div class="sub-stat">{{ number_format($byMain->top4_count_percent_rank) }} / {{ number_format($byMainCount) }}</div>
             </td>
-            <td class="number">
+            <td class="number" data-metric="rank">
                 <div>{{ number_format($byMain->endgame_win_percent , 2) }}%</div>
                 <div class="sub-stat">{{ number_format($byMain->endgame_win_percent_rank) }} / {{ number_format($byMainCount) }}</div>
             </td>
-            <td class="number">
+            <td class="number" data-metric="combat">
                 {{ number_format($byMain->avg_team_kill_score, 2) }}
                 <div class="sub-stat">{{ number_format($byMain->avg_team_kill_score_rank) }} / {{ number_format($byMainCount) }}</div>
             </td>
-            <td class="number">
+            @foreach(['avg_damage', 'avg_damage_per_min'] as $damageField)
+            <td class="number" data-metric="combat">
+                @if(isset($byMain->$damageField))
+                    {{ number_format($byMain->$damageField) }}
+                    <div class="sub-stat">{{ number_format($byMain->{$damageField . '_rank'} ?? 0) }} / {{ number_format($byMainCount) }}</div>
+                @else
+                    -
+                @endif
+            </td>
+            @endforeach
+            <td class="number" data-metric="gain">
                 <div>{{ number_format($byMain->positive_game_count_percent , 2) }}%</div>
                 <div class="sub-stat">{{ number_format($byMain->positive_game_count_percent_rank) }} / {{ number_format($byMainCount) }}</div>
             </td>
-            <td class="number">
+            <td class="number" data-metric="gain">
                 {{ number_format($byMain->positive_avg_mmr_gain, 1) }}
                 <div class="sub-stat">{{ number_format($byMain->positive_avg_mmr_gain_rank) }} / {{ number_format($byMainCount) }}</div>
             </td>
-            <td class="number">
+            <td class="number" data-metric="gain">
                 <div>{{ number_format($byMain->negative_game_count_percent , 2) }}%</div>
                 <div class="sub-stat">{{ number_format($byMain->negative_game_count_percent_rank) }} / {{ number_format($byMainCount) }}</div>
             </td>
-            <td class="number">
+            <td class="number" data-metric="gain">
                 {{ number_format($byMain->negative_avg_mmr_gain, 1) }}
                 <div class="sub-stat">{{ number_format($byMain->negative_avg_mmr_gain_rank) }} / {{ number_format($byMainCount) }}</div>
             </td>
@@ -158,6 +171,7 @@
                     <div class="rank-data-area">
                         <div class="rank-data-item"><span class="header-text">획득</span></div>
                         <div class="rank-data-item"><span class="header-text">평균TK</span></div>
+                        <div class="rank-data-item"><span class="header-text">피해량</span></div>
                         <div class="rank-data-item"><span class="header-text">이득확률</span></div>
                         <div class="rank-data-item"><span class="header-text">이득평균</span></div>
                         <div class="rank-data-item"><span class="header-text">손실확률</span></div>
@@ -186,6 +200,10 @@
                         <div class="rank-data-item">
                             <span class="data-label">평균TK</span>
                             <span class="data-value">{{ number_format($item->avg_team_kill_score, 2) }}</span>
+                        </div>
+                        <div class="rank-data-item">
+                            <span class="data-label">피해량</span>
+                            <span class="data-value">{{ isset($item->avg_damage) ? number_format($item->avg_damage) : '-' }}</span>
                         </div>
                         <div class="rank-data-item">
                             <span class="data-label">이득확률</span>
@@ -264,6 +282,8 @@
             top4_count_percent: {{ $byMain->top4_count_percent ?? 0 }},
             endgame_win_percent: {{ $byMain->endgame_win_percent ?? 0 }},
             avg_team_kill_score: {{ $byMain->avg_team_kill_score ?? 0 }},
+            avg_damage: {{ $byMain->avg_damage ?? 'null' }},
+            avg_damage_per_min: {{ $byMain->avg_damage_per_min ?? 'null' }},
             positive_game_count_percent: {{ $byMain->positive_game_count_percent ?? 0 }},
             negative_game_count_percent: {{ $byMain->negative_game_count_percent ?? 0 }},
             positive_avg_mmr_gain: {{ $byMain->positive_avg_mmr_gain ?? 0 }},

@@ -161,6 +161,8 @@ class BackfillDailySnapshots extends Command
                         'avg_mmr_gain' => $item['avgMmrGain'],
                         'avg_team_kill_score' => $item['avgTeamKillScore'] ?? null,
                         'endgame_win_percent' => $item['endgameWinPercent'],
+                        'avg_damage' => $item['avgDamage'] ?? null,
+                        'avg_damage_per_min' => $item['avgDamagePerMin'] ?? null,
                         'daily_meta_tier' => $d['metaTier'] ?? null,
                         'daily_meta_score' => $d['metaScore'] ?? null,
                         'daily_game_count' => $d['gameCount'] ?? 0,
@@ -171,6 +173,8 @@ class BackfillDailySnapshots extends Command
                         'daily_avg_mmr_gain' => $d['avgMmrGain'] ?? null,
                         'daily_avg_team_kill_score' => $d['avgTeamKillScore'] ?? null,
                         'daily_endgame_win_percent' => $d['endgameWinPercent'] ?? null,
+                        'daily_avg_damage' => $d['avgDamage'] ?? null,
+                        'daily_avg_damage_per_min' => $d['avgDamagePerMin'] ?? null,
                         'created_at' => now(),
                     ];
                 }
@@ -183,9 +187,11 @@ class BackfillDailySnapshots extends Command
                             'character_name', 'meta_tier', 'meta_score', 'game_count', 'game_count_percent',
                             'top1_count_percent', 'top2_count_percent', 'top4_count_percent',
                             'avg_mmr_gain', 'avg_team_kill_score', 'endgame_win_percent',
+                            'avg_damage', 'avg_damage_per_min',
                             'daily_meta_tier', 'daily_meta_score', 'daily_game_count', 'daily_game_count_percent',
                             'daily_top1_count_percent', 'daily_top2_count_percent', 'daily_top4_count_percent',
                             'daily_avg_mmr_gain', 'daily_avg_team_kill_score', 'daily_endgame_win_percent',
+                            'daily_avg_damage', 'daily_avg_damage_per_min',
                             'created_at',
                         ]
                     );

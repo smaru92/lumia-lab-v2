@@ -690,3 +690,51 @@
         margin-right: 10px;
     }
 }
+
+/* ==================== 지표 묶음 전환 (public/js/metric-view.js) ==================== */
+.metric-view-bar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+    margin: 6px 0 8px;
+}
+
+.metric-view-bar button {
+    padding: 5px 14px;
+    font-size: 13px;
+    line-height: 1.4;
+    color: #555;
+    background: #fff;
+    border: 1px solid #ccc;
+    border-radius: 999px;
+    cursor: pointer;
+}
+
+.metric-view-bar button:hover {
+    border-color: #888;
+}
+
+.metric-view-bar button.active {
+    color: #fff;
+    background: #333;
+    border-color: #333;
+}
+
+html[data-metric-view="rank"] .metric-table [data-metric]:not([data-metric="rank"]),
+html[data-metric-view="combat"] .metric-table [data-metric]:not([data-metric="combat"]),
+html[data-metric-view="gain"] .metric-table [data-metric]:not([data-metric="gain"]) {
+    display: none;
+}
+
+@media (max-width: 599px) {
+    .metric-view-bar {
+        justify-content: stretch;
+    }
+
+    /* 모바일은 칩 4개를 가로 폭에 꽉 채운다 (터치 영역 확보) */
+    .metric-view-bar button {
+        flex: 1;
+        padding: 7px 0;
+    }
+}
